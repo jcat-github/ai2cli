@@ -1,0 +1,1658 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const http = require('http');
+const crypto = require('crypto');
+const { spawnSync } = require('child_process');
+const { createYailSession } = require('./generate');
+const { parseScm } = require('./scm');
+
+const DEFAULT_PORT = 8000;
+const COMPANION_PACKAGE = 'edu.mit.appinventor.aicompanion3';
+const COMPANION_ACTIVITY = `${COMPANION_PACKAGE}/.Screen1`;
+
+// Upstream Blockly.ReplMgr.PROTECT_ENUM_ANDROID, sent once at the start of a session.
+const PROTECT_ENUM_ANDROID =
+  '(define-syntax protect-enum ' +
+  '  (lambda (x) ' +
+  '    (syntax-case x () ' +
+  '      ((_ enum-value number-value) ' +
+  '        (if (< com.google.appinventor.components.common.YaVersion:BLOCKS_LANGUAGE_VERSION 34) ' +
+  "          #'number-value " +
+  "          #'enum-value)))))";
+
+const MIME_TYPES = {
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.gif': 'image/gif',
+  '.svg': 'image/svg+xml',
+  '.webp': 'image/webp',
+  '.bmp': 'image/bmp',
+  '.txt': 'text/plain; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.html': 'text/html; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mp3': 'audio/mpeg',
+  '.mp4': 'video/mp4',
+  '.wav': 'audio/wav',
+  '.ogg': 'audio/ogg',
+  '.jar': 'application/java-archive',
+  '.csv': 'text/csv; charset=utf-8',
+  '.xml': 'application/xml; charset=utf-8',
+};
+
+function sha1Hex(input) {
+  return crypto.createHash('sha1').update(String(input), 'utf8').digest('hex');
+}
+
+function hmacSha1Hex(key, input) {
+  return crypto.createHmac('sha1', String(key)).update(String(input), 'utf8').digest('hex');
+}
+
+function randomSessionCode() {
+  let code = '';
+  for (let i = 0; i < 6; i++) {
+    code += String.fromCharCode(97 + Math.floor(Math.random() * 26));
+  }
+  return code;
+}
+
+// Mirrors Blockly.ReplMgr.quoteUnicode: escape everything outside 0x20..0x7e as
+// a Kawa \uXXXX escape, except newlines which are preserved.
+function quoteUnicode(input) {
+  if (!input) {
+    return null;
+  }
+  let out = '';
+  for (let i = 0; i < input.length; i++) {
+    const u = input.charCodeAt(i);
+    if (u < 0x20 || u > 0x7e) {
+      if (u === 10) {
+        out += '\n';
+      } else {
+        out += '\\u' + u.toString(16).padStart(4, '0');
+      }
+    } else {
+      out += input[i];
+    }
+  }
+  return out;
+}
+
+function readBody(req, limitBytes = 32 * 1024 * 1024) {
+  return new Promise((resolve, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on('data', (chunk) => {
+      size += chunk.length;
+      if (size > limitBytes) {
+        reject(new Error('Request body too large'));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on('end', () => resolve(Buffer.concat(chunks)));
+    req.on('error', reject);
+  });
+}
+
+function contentTypeFor(filePath) {
+  return MIME_TYPES[path.extname(filePath).toLowerCase()] || 'application/octet-stream';
+}
+
+function listAssets(assetsDir) {
+  const out = [];
+  if (!assetsDir || !fs.existsSync(assetsDir)) {
+    return out;
+  }
+  let rootStat;
+  try {
+    rootStat = fs.statSync(assetsDir);
+  } catch (_) {
+    return out;
+  }
+  if (!rootStat.isDirectory()) {
+    return out;
+  }
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile()) {
+        try {
+          const st = fs.statSync(full);
+          out.push({
+            name: path.relative(assetsDir, full).split(path.sep).join('/'),
+            fullPath: full,
+            size: st.size,
+            mtimeMs: st.mtimeMs,
+          });
+        } catch (_) {
+          // File may have disappeared during the scan; ignore it.
+        }
+      }
+    }
+  };
+  walk(assetsDir);
+  out.sort((a, b) => a.name.localeCompare(b.name));
+  return out;
+}
+
+function parseSimpleProperties(file) {
+  const result = {};
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch (_) {
+    return result;
+  }
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed || trimmed.startsWith('#') || trimmed.startsWith('!')) {
+      continue;
+    }
+    const idx = trimmed.indexOf('=');
+    if (idx === -1) {
+      continue;
+    }
+    result[trimmed.slice(0, idx).trim()] = trimmed.slice(idx + 1).trim();
+  }
+  return result;
+}
+
+function findProjectProperties(scmPath) {
+  let dir = path.dirname(scmPath);
+  for (let i = 0; i < 12; i++) {
+    for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
+      const candidate = path.join(dir, rel);
+      if (fs.existsSync(candidate)) {
+        return candidate;
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return null;
+}
+
+function defaultAssetsDir(scmPath) {
+  const propsFile = findProjectProperties(scmPath);
+  if (propsFile) {
+    const props = parseSimpleProperties(propsFile);
+    if (props.assets) {
+      return path.resolve(path.dirname(propsFile), props.assets);
+    }
+    return path.resolve(path.dirname(propsFile), '..', 'assets');
+  }
+  let dir = path.dirname(scmPath);
+  for (let i = 0; i < 12; i++) {
+    const candidate = path.join(dir, 'assets');
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+        return candidate;
+      }
+    } catch (_) {
+      // ignore
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return path.join(path.dirname(scmPath), 'assets');
+}
+
+async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  try {
+    return await fetch(url, { ...options, signal: controller.signal });
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function getCompanionVersion(baseUrl, timeoutMs = 3000) {
+  const res = await fetchWithTimeout(`${baseUrl.replace(/\/+$/, '')}/_getversion`, {}, timeoutMs);
+  const text = await res.text();
+  if (!res.ok) {
+    throw new Error(`Companion /_getversion returned HTTP ${res.status}`);
+  }
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    throw new Error('Companion /_getversion returned invalid JSON');
+  }
+  if (!json || typeof json !== 'object') {
+    throw new Error('Companion /_getversion returned an unexpected payload');
+  }
+  return json;
+}
+
+async function putAsset(baseUrl, relativeName, bytes, timeoutMs = 10000) {
+  const url = `${baseUrl.replace(/\/+$/, '')}/?filename=${encodeURIComponent(relativeName)}`;
+  const res = await fetchWithTimeout(
+    url,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/octet-stream' },
+      body: bytes,
+    },
+    timeoutMs
+  );
+  const text = await res.text();
+  if (!res.ok || text.trim() !== 'OK') {
+    throw new Error(`Asset upload failed for ${relativeName}: HTTP ${res.status} ${text.trim()}`);
+  }
+}
+
+async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
+  const body = params.toString();
+  const res = await fetchWithTimeout(
+    `${baseUrl.replace(/\/+$/, '')}/_newblocks`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body,
+    },
+    timeoutMs
+  );
+  const text = await res.text();
+  let json;
+  try {
+    json = JSON.parse(text);
+  } catch (_) {
+    throw new Error(`Companion /_newblocks returned invalid JSON (HTTP ${res.status})`);
+  }
+  return json;
+}
+
+async function pollCompanionValues(baseUrl, timeoutMs = 1500) {
+  const res = await fetchWithTimeout(
+    `${baseUrl.replace(/\/+$/, '')}/_values`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
+      body: 'IGNORED=STUFF',
+    },
+    timeoutMs
+  );
+  if (!res.ok) {
+    throw new Error(`Companion /_values returned HTTP ${res.status}`);
+  }
+  const text = await res.text();
+  try {
+    return JSON.parse(text);
+  } catch (_) {
+    throw new Error('Companion /_values returned invalid JSON');
+  }
+}
+
+function runCommand(command, args, options = {}) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    timeout: options.timeout || 15000,
+  });
+  return result;
+}
+
+/**
+ * Configure USB port mappings and launch the Companion in direct mode.
+ * Mirrors aiStarter.py's replstart flow:
+ *   adb forward tcp:8001 tcp:8001
+ *   adb shell am start ... --ez rundirect true
+ * plus adb reverse so the phone can reach the bridge server on host loopback.
+ */
+function setupUsb(options = {}) {
+  const adbPath = options.adbPath || process.env.AI2CLI_ADB || 'adb';
+  const port = Number(options.port);
+  if (!Number.isInteger(port) || port <= 0) {
+    throw new Error('USB setup requires a concrete bridge port');
+  }
+  const manualSteps = [
+    'Manual USB connection steps:',
+    '  1. Install Android platform-tools (adb) and enable USB debugging on the phone.',
+    '  2. Connect the phone and confirm it is listed: adb devices',
+    `  3. Run: adb reverse tcp:${port} tcp:${port}`,
+    '  4. Run: adb forward tcp:8001 tcp:8001',
+    `  5. Run: adb shell am start -a android.intent.action.VIEW -n ${COMPANION_ACTIVITY} --ez rundirect true`,
+    '  6. Make sure the MIT AI2 Companion app is installed on the phone.',
+  ].join('\n');
+
+  const version = runCommand(adbPath, ['version'], { timeout: 10000 });
+  if (version.error) {
+    const isMissing = version.error.code === 'ENOENT';
+    throw new Error(
+      (isMissing
+        ? `adb was not found (tried "${adbPath}").`
+        : `Unable to run adb ("${adbPath}"): ${version.error.message}`) +
+        '\nInstall Android platform-tools or set AI2CLI_ADB=/path/to/adb.\n' +
+        manualSteps
+    );
+  }
+  if (version.status !== 0) {
+    throw new Error(
+      `adb version failed: ${(version.stderr || version.stdout || '').trim()}\n${manualSteps}`
+    );
+  }
+
+  const devicesResult = runCommand(adbPath, ['devices'], { timeout: 10000 });
+  if (devicesResult.status !== 0) {
+    throw new Error(
+      `adb devices failed: ${(devicesResult.stderr || devicesResult.stdout || '').trim()}\n` +
+        manualSteps
+    );
+  }
+  const serials = [];
+  for (const line of (devicesResult.stdout || '').split(/\r?\n/).slice(1)) {
+    const parts = line.trim().split(/\s+/);
+    if (parts.length >= 2 && parts[1] === 'device') {
+      serials.push(parts[0]);
+    }
+  }
+  if (serials.length === 0) {
+    throw new Error(
+      'No ADB device is connected or authorized (adb devices shows no "device").\n' + manualSteps
+    );
+  }
+  let serial = options.device;
+  if (serial) {
+    if (!serials.includes(serial)) {
+      throw new Error(
+        `ADB device "${serial}" not found. Connected devices: ${serials.join(', ')}\n` +
+          manualSteps
+      );
+    }
+  } else if (serials.length === 1) {
+    serial = serials[0];
+  } else {
+    throw new Error(
+      `Multiple ADB devices connected (${serials.join(', ')}). Pass --device <serial>.\n` +
+        manualSteps
+    );
+  }
+
+  const run = (args, label) => {
+    const res = runCommand(adbPath, ['-s', serial, ...args], { timeout: 20000 });
+    if (res.error || res.status !== 0) {
+      const detail = res.error
+        ? res.error.message
+        : (res.stderr || res.stdout || '').trim();
+      throw new Error(`adb ${label} failed: ${detail}\n${manualSteps}`);
+    }
+    return res.stdout || '';
+  };
+
+  run(['reverse', `tcp:${port}`, `tcp:${port}`], 'reverse');
+  run(['forward', 'tcp:8001', 'tcp:8001'], 'forward');
+  // Start from a clean Companion process so direct mode always restarts AppInvHTTPD
+  // with the HMAC key "emulator" and a fresh sequence counter.
+  const forceStop = runCommand(
+    adbPath,
+    ['-s', serial, 'shell', 'am', 'force-stop', COMPANION_PACKAGE],
+    { timeout: 10000 }
+  );
+  if (forceStop.status !== 0) {
+    // Best effort only; am start below still reports a usable failure.
+  }
+  const startOutput = run(
+    [
+      'shell',
+      'am',
+      'start',
+      '-a',
+      'android.intent.action.VIEW',
+      '-n',
+      COMPANION_ACTIVITY,
+      '--ez',
+      'rundirect',
+      'true',
+    ],
+    'am start'
+  );
+  if (/Error:/i.test(startOutput)) {
+    throw new Error(
+      `Launching the Companion failed: ${startOutput.trim()}\n` +
+        `Install MIT AI2 Companion (${COMPANION_PACKAGE}) on the device.\n${manualSteps}`
+    );
+  }
+
+  return {
+    serial,
+    adbPath,
+    bridgePort: port,
+    reverse: { phonePort: port, hostPort: port },
+    forward: { hostPort: 8001, phonePort: 8001 },
+    companionUrl: 'http://127.0.0.1:8001',
+    hmacKey: 'emulator',
+    startOutput: startOutput.trim(),
+  };
+}
+
+function cleanupUsb(usbInfo) {
+  if (!usbInfo || !usbInfo.serial) {
+    return;
+  }
+  const adbPath = usbInfo.adbPath || process.env.AI2CLI_ADB || 'adb';
+  const run = (args) => {
+    try {
+      runCommand(adbPath, ['-s', usbInfo.serial, ...args], { timeout: 10000 });
+    } catch (_) {
+      // Best effort cleanup only.
+    }
+  };
+  run(['reverse', '--remove', `tcp:${usbInfo.bridgePort}`]);
+  run(['forward', '--remove', 'tcp:8001']);
+}
+
+class PreviewBridge {
+  constructor(options = {}) {
+    if (!options.scmPath || !options.bkyPath || !options.packageName) {
+      throw new Error('createPreviewBridge requires scmPath, bkyPath, and packageName');
+    }
+    this.scmPath = path.resolve(options.scmPath);
+    this.bkyPath = path.resolve(options.bkyPath);
+    this.packageName = options.packageName;
+    this.runtime = options.runtime || 'auto';
+    this.verbose = Boolean(options.verbose);
+    this.log = typeof options.log === 'function' ? options.log : (msg) => console.log(msg);
+    this.lan = Boolean(options.lan);
+    this.host = options.host || (this.lan ? '0.0.0.0' : '127.0.0.1');
+    this.requestedPort = options.port === undefined ? DEFAULT_PORT : Number(options.port);
+    if (!Number.isInteger(this.requestedPort) || this.requestedPort < 0 || this.requestedPort > 65535) {
+      throw new Error(`Invalid port: ${options.port}`);
+    }
+    this.sessionCode = options.sessionCode || randomSessionCode();
+    this.expectedRendezvousKey = sha1Hex(this.sessionCode);
+    this.pushEnabled = options.push !== false;
+    this.watchEnabled = options.watch !== false;
+    this.debounceMs = options.debounceMs === undefined ? 150 : options.debounceMs;
+    this.assetsDir = options.assetsDir ? path.resolve(options.assetsDir) : defaultAssetsDir(this.scmPath);
+    this.projectId = options.projectId || this.packageName;
+    this.companionUrl = options.companionUrl ? String(options.companionUrl).replace(/\/+$/, '') : null;
+    this.defaultHmacKey =
+      options.hmacKey || (this.lan ? this.sessionCode : 'emulator');
+    this.usbOptions = options.usb || null;
+    this.usb = null;
+    this.companion = null;
+    this.registrations = new Map();
+    this.assets = [];
+    this.yail = '';
+    this.server = null;
+    this.port = null;
+    this._watchers = [];
+    this._assetWatcher = null;
+    this._sseClients = new Set();
+    this._pollWaiters = new Set();
+    this._pushChain = Promise.resolve();
+    this._buildChain = null;
+    this._buildPending = false;
+    this._debounceTimer = null;
+    this._retryTimer = null;
+    this._pollTimer = null;
+    this._heartbeatTimer = null;
+    this._stopped = false;
+    this._pollGeneration = 0;
+    this._pushRetryAttempts = 0;
+    this._yailSession = null;
+
+    this.state = {
+      ok: true,
+      stateSeq: 0,
+      revision: 0,
+      generatedAt: null,
+      generationError: null,
+      formName: null,
+      packageName: this.packageName,
+      yaVersion: null,
+      yailBytes: 0,
+      yailSha256: null,
+      runtime: null,
+      runtimeFallbackReason: null,
+      assets: [],
+      server: { host: this.host, port: null, lan: this.lan },
+      companion: null,
+      companionRegistration: null,
+      lastPush: null,
+      watcher: { enabled: this.watchEnabled, scmPath: this.scmPath, bkyPath: this.bkyPath, assetsDir: this.assetsDir },
+      usb: null,
+    };
+  }
+
+  _log(message) {
+    this.log(message);
+  }
+
+  get url() {
+    const displayHost = this.host === '0.0.0.0' ? '127.0.0.1' : this.host;
+    return `http://${displayHost}:${this.port}`;
+  }
+
+  getState() {
+    const state = this.state;
+    return {
+      ...state,
+      companion: this.companion
+        ? {
+            url: this.companion.url,
+            connected: Boolean(this.companion.connected),
+            version: this.companion.version || null,
+            fqcn: this.companion.fqcn === undefined ? null : this.companion.fqcn,
+            seq: this.companion.seq || null,
+            lastError: this.companion.lastError || null,
+          }
+        : null,
+    };
+  }
+
+  async _doBuild() {
+    if (!this._yailSession) {
+      this._yailSession = createYailSession({
+        runtime: this.runtime,
+        verbose: this.verbose,
+      });
+    }
+    return this._yailSession.generate({
+      scmPath: this.scmPath,
+      bkyPath: this.bkyPath,
+      packageName: this.packageName,
+      forRepl: true,
+    });
+  }
+
+  _closeYailSession() {
+    if (this._yailSession) {
+      try {
+        this._yailSession.close();
+      } catch (_) {
+        // Best-effort runtime cleanup.
+      }
+      this._yailSession = null;
+    }
+  }
+
+  async _rebuildInternal(isInitial) {
+    let result;
+    try {
+      result = await this._doBuild();
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      this.state.ok = false;
+      this.state.generationError = message;
+      this.state.stateSeq++;
+      this._notify();
+      if (isInitial) {
+        throw err;
+      }
+      this._log(`rebuild failed: ${message}`);
+      return false;
+    }
+    this.yail = result.code;
+    this.state.ok = true;
+    this.state.generationError = null;
+    this.state.revision++;
+    this.state.generatedAt = new Date().toISOString();
+    this.state.formName = result.formName;
+    this.state.yailBytes = Buffer.byteLength(result.code);
+    this.state.yailSha256 = crypto.createHash('sha256').update(result.code).digest('hex');
+    this.state.runtime = result.runtime;
+    this.state.runtimeFallbackReason = result.fallbackReason || null;
+    this.state.components = {
+      count: result.components ? result.components.length : 0,
+    };
+    this.state.blockCount = result.blockCount;
+    try {
+      const parsed = parseScm(fs.readFileSync(this.scmPath, 'utf8'));
+      this.state.yaVersion = parsed.formObject.YaVersion || null;
+      this.state.formName = parsed.formName || this.state.formName;
+    } catch (_) {
+      // generateYail already validated the .scm; this is only metadata enrichment.
+    }
+    if (this.watchEnabled) {
+      this._attachAssetWatcher();
+    }
+    this.assets = listAssets(this.assetsDir);
+    this.state.assets = this.assets.map((a) => ({ name: a.name, size: a.size, mtimeMs: a.mtimeMs }));
+    this.state.stateSeq++;
+    this._notify();
+    this._log(
+      `revision ${this.state.revision}: ${this.state.yailBytes} bytes YAIL, ` +
+        `${this.assets.length} asset(s)`
+    );
+    return true;
+  }
+
+  async rebuild() {
+    if (this._buildChain) {
+      this._buildPending = true;
+      return this._buildChain;
+    }
+    const run = (async () => {
+      let outcome;
+      do {
+        this._buildPending = false;
+        const ok = await this._rebuildInternal(false);
+        if (outcome === undefined) {
+          outcome = ok;
+        }
+        if (ok && this.pushEnabled && this.companion) {
+          await this.schedulePush();
+        }
+      } while (this._buildPending);
+      return outcome;
+    })();
+    this._buildChain = run.finally(() => {
+      this._buildChain = null;
+    });
+    return this._buildChain;
+  }
+
+  _notify() {
+    const data = this.getState();
+    const payload = `event: state\ndata: ${JSON.stringify(data)}\n\n`;
+    for (const res of this._sseClients) {
+      try {
+        res.write(payload);
+      } catch (_) {
+        this._sseClients.delete(res);
+      }
+    }
+    for (const waiter of Array.from(this._pollWaiters)) {
+      if (data.stateSeq > waiter.since) {
+        clearTimeout(waiter.timer);
+        this._pollWaiters.delete(waiter);
+        waiter.resolve(data);
+      }
+    }
+  }
+
+  _processValues(values) {
+    if (!Array.isArray(values)) {
+      return;
+    }
+    for (const entry of values) {
+      if (!entry || typeof entry !== 'object') {
+        continue;
+      }
+      switch (entry.type) {
+        case 'log':
+          this._log(`[companion ${entry.level || 'log'}] ${entry.item}`);
+          break;
+        case 'error':
+          this._log(`[companion error] ${entry.value}`);
+          break;
+        case 'return':
+          if (entry.status && entry.status !== 'OK') {
+            this._log(
+              `[companion] block ${entry.blockid === undefined ? '?' : entry.blockid} failed: ${
+                entry.value
+              }`
+            );
+          }
+          break;
+        case 'assetTransferFailed':
+          this._log(
+            `[companion] asset transfer failed: ${entry.value || '?'} ${
+              entry.message ? '(' + entry.message + ')' : ''
+            }`
+          );
+          break;
+        default:
+          break;
+      }
+    }
+  }
+
+  _setCompanion(url, hmacKey) {
+    const normalizedUrl = String(url).replace(/\/+$/, '');
+    if (
+      this.companion &&
+      this.companion.url === normalizedUrl &&
+      this.companion.hmacKey === hmacKey
+    ) {
+      return this.companion;
+    }
+    this.companion = {
+      url: normalizedUrl,
+      hmacKey,
+      seq: 1,
+      connected: false,
+      macrosSent: false,
+      version: null,
+      fqcn: null,
+      lastError: null,
+      pushedAssets: new Map(),
+    };
+    this.state.companion = {
+      url: normalizedUrl,
+      connected: false,
+      version: null,
+      fqcn: null,
+      seq: null,
+      lastError: null,
+    };
+    return this.companion;
+  }
+
+  async _syncCompanion(companion, { reset = false } = {}) {
+    if (!companion) {
+      throw new Error('No Companion target configured');
+    }
+    const version = await getCompanionVersion(companion.url, 3000);
+    companion.version = version.version || null;
+    companion.fqcn = version.fqcn;
+    companion.seq = 1;
+    companion.connected = true;
+    companion.lastError = null;
+    if (version.fqcn !== true) {
+      this._log(
+        `warning: Companion /_getversion did not report fqcn=true (got ${JSON.stringify(
+          version.fqcn
+        )}); fully-qualified component names may not be accepted`
+      );
+    }
+    if (reset) {
+      companion.macrosSent = false;
+      companion.pushedAssets.clear();
+    }
+    this.state.companion = {
+      url: companion.url,
+      connected: true,
+      version: companion.version,
+      fqcn: version.fqcn,
+      seq: companion.seq,
+      lastError: null,
+    };
+    this.state.stateSeq++;
+    this._notify();
+    this._log(
+      `connected to Companion v${companion.version || '?'} at ${companion.url}` +
+        (version.package ? ` (${version.package})` : '')
+    );
+    this._startValuePolling(companion);
+    return version;
+  }
+
+  _startValuePolling(companion) {
+    if (this._pollTimer || this._stopped) {
+      return;
+    }
+    const generation = ++this._pollGeneration;
+    const tick = async () => {
+      if (this._stopped || generation !== this._pollGeneration) {
+        return;
+      }
+      if (!this.companion || this.companion !== companion || !companion.connected) {
+        return;
+      }
+      try {
+        const json = await pollCompanionValues(companion.url, 1200);
+        if (json && json.status === 'OK') {
+          this._processValues(json.values);
+        }
+      } catch (_) {
+        // Timeouts and transient errors are normal for the long-poll endpoint.
+      }
+      if (this._stopped || generation !== this._pollGeneration) {
+        return;
+      }
+      this._pollTimer = setTimeout(tick, 300);
+      if (typeof this._pollTimer.unref === 'function') {
+        this._pollTimer.unref();
+      }
+    };
+    this._pollTimer = setTimeout(tick, 300);
+    if (typeof this._pollTimer.unref === 'function') {
+      this._pollTimer.unref();
+    }
+  }
+
+  _stopValuePolling() {
+    this._pollGeneration++;
+    if (this._pollTimer) {
+      clearTimeout(this._pollTimer);
+      this._pollTimer = null;
+    }
+  }
+
+  async _pushCurrent() {
+    const c = this.companion;
+    if (!c) {
+      return;
+    }
+    if (!c.connected) {
+      await this._syncCompanion(c);
+    }
+    if (this.yail === null || this.yail === undefined || this.yail === '') {
+      return;
+    }
+
+    let assetsPushed = 0;
+    for (const asset of this.assets) {
+      const marker = `${asset.size}:${asset.mtimeMs}`;
+      if (c.pushedAssets.get(asset.name) === marker) {
+        continue;
+      }
+      let bytes;
+      try {
+        bytes = fs.readFileSync(asset.fullPath);
+      } catch (_) {
+        continue;
+      }
+      await putAsset(c.url, asset.name, bytes);
+      c.pushedAssets.set(asset.name, marker);
+      assetsPushed++;
+    }
+
+    let code = this.yail;
+    if (!c.macrosSent) {
+      code = PROTECT_ENUM_ANDROID + code;
+      c.macrosSent = true;
+    }
+    const quoted = quoteUnicode(code);
+    const attempt = async (seq) => {
+      const blockid = '-1';
+      const mac = hmacSha1Hex(c.hmacKey, quoted + seq + blockid);
+      const params = new URLSearchParams({
+        mac,
+        seq: String(seq),
+        code: quoted,
+        blockid,
+      });
+      return postNewblocks(c.url, params, 20000);
+    };
+
+    let seq = c.seq || 1;
+    let response = await attempt(seq);
+    if (!response || response.status !== 'OK') {
+      const message =
+        response && response.message ? response.message : 'Companion rejected code push';
+      // A lost seq (e.g. Companion restarted) is recovered by re-syncing once.
+      await this._syncCompanion(c, { reset: true });
+      seq = 1;
+      response = await attempt(seq);
+      if (!response || response.status !== 'OK') {
+        throw new Error(
+          response && response.message ? response.message : 'Companion rejected code push'
+        );
+      }
+      this._log(`recovered Companion session after: ${message}`);
+    }
+    c.seq = seq + 1;
+    this._processValues(response.values);
+    this.state.companion = {
+      url: c.url,
+      connected: true,
+      version: c.version,
+      fqcn: c.fqcn,
+      seq: c.seq,
+      lastError: null,
+    };
+    this.state.lastPush = {
+      at: new Date().toISOString(),
+      ok: true,
+      revision: this.state.revision,
+      assetsPushed,
+      codeBytes: quoted.length,
+      version: c.version || null,
+    };
+    this.state.stateSeq++;
+    this._notify();
+    this._log(
+      `pushed revision ${this.state.revision} to Companion (${quoted.length} chars, ` +
+        `${assetsPushed} asset(s))`
+    );
+  }
+
+  schedulePush() {
+    if (!this.pushEnabled || !this.companion) {
+      return Promise.resolve();
+    }
+    const run = async () => {
+      if (this._stopped || !this.companion) {
+        return;
+      }
+      const c = this.companion;
+      try {
+        await this._pushCurrent();
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        c.connected = false;
+        c.lastError = message;
+        this.state.companion = {
+          url: c.url,
+          connected: false,
+          version: c.version || null,
+          fqcn: c.fqcn === undefined ? null : c.fqcn,
+          seq: c.seq || null,
+          lastError: message,
+        };
+        this.state.lastPush = {
+          at: new Date().toISOString(),
+          ok: false,
+          revision: this.state.revision,
+          error: message,
+        };
+        this.state.stateSeq++;
+        this._notify();
+        this._log(`push failed: ${message}`);
+      }
+    };
+    this._pushChain = this._pushChain.then(run, run);
+    return this._pushChain;
+  }
+
+  scheduleConnectRetry(companion, attempts = 60) {
+    if (this._stopped || this._retryTimer) {
+      return;
+    }
+    if (attempts <= 0) {
+      this._log('gave up waiting for Companion to become reachable');
+      return;
+    }
+    this._retryTimer = setTimeout(async () => {
+      this._retryTimer = null;
+      if (this._stopped || this.companion !== companion) {
+        return;
+      }
+      try {
+        await this._syncCompanion(companion);
+        await this.schedulePush();
+      } catch (err) {
+        const message = err && err.message ? err.message : String(err);
+        companion.lastError = message;
+        if (this.state.lastPush === null) {
+          this._log(`waiting for Companion at ${companion.url}: ${message}`);
+        }
+        this.scheduleConnectRetry(companion, attempts - 1);
+      }
+    }, 500);
+    if (typeof this._retryTimer.unref === 'function') {
+      this._retryTimer.unref();
+    }
+  }
+
+  async connectCompanion() {
+    if (!this.companion) {
+      return false;
+    }
+    const c = this.companion;
+    try {
+      await this._syncCompanion(c);
+      await this.schedulePush();
+      return true;
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      c.connected = false;
+      c.lastError = message;
+      this.state.companion = {
+        url: c.url,
+        connected: false,
+        version: c.version || null,
+        fqcn: c.fqcn === undefined ? null : c.fqcn,
+        seq: c.seq || null,
+        lastError: message,
+      };
+      this._log(`Companion not reachable at ${c.url} yet: ${message}`);
+      this.scheduleConnectRetry(c, 60);
+      return false;
+    }
+  }
+
+  _attachAssetWatcher() {
+    if (this._assetWatcher || !this.assetsDir) {
+      return;
+    }
+    let stat;
+    try {
+      stat = fs.statSync(this.assetsDir);
+    } catch (_) {
+      return;
+    }
+    if (!stat.isDirectory()) {
+      return;
+    }
+    try {
+      const watcher = fs.watch(this.assetsDir, { recursive: true }, (eventType, changed) => {
+        if (!changed || String(changed).indexOf('.tmp-') === -1) {
+          this._triggerChange();
+        }
+      });
+      watcher.on('error', () => {
+        this._assetWatcher = null;
+      });
+      this._assetWatcher = watcher;
+      this._watchers.push(watcher);
+    } catch (_) {
+      // Fallback: watch the top-level assets directory non-recursively.
+      try {
+        const watcher = fs.watch(this.assetsDir, () => this._triggerChange());
+        watcher.on('error', () => {
+          this._assetWatcher = null;
+        });
+        this._assetWatcher = watcher;
+        this._watchers.push(watcher);
+      } catch (__) {
+        // ignore
+      }
+    }
+  }
+
+  _startWatcher() {
+    if (!this.watchEnabled) {
+      return;
+    }
+    const trigger = () => this._triggerChange();
+    const addFileWatch = (dir, filename) => {
+      try {
+        const watcher = fs.watch(dir, (eventType, changed) => {
+          if (!changed || changed === filename) {
+            trigger();
+          }
+        });
+        watcher.on('error', () => {});
+        this._watchers.push(watcher);
+      } catch (_) {
+        // Directory watching may be unavailable; the other watches still work.
+      }
+    };
+    addFileWatch(path.dirname(this.scmPath), path.basename(this.scmPath));
+    addFileWatch(path.dirname(this.bkyPath), path.basename(this.bkyPath));
+    this._attachAssetWatcher();
+
+    // If the assets directory does not exist yet, watch its parent so creating
+    // it later still enables asset watching and triggers a reload.
+    if (this.assetsDir && !this._assetWatcher) {
+      try {
+        const parent = path.dirname(this.assetsDir);
+        const watcher = fs.watch(parent, (eventType, changed) => {
+          if (!changed || changed === path.basename(this.assetsDir)) {
+            trigger();
+          }
+        });
+        watcher.on('error', () => {});
+        this._watchers.push(watcher);
+      } catch (_) {
+        // ignore
+      }
+    }
+    this._log(
+      `watching ${path.basename(this.scmPath)}, ${path.basename(this.bkyPath)}` +
+        (this._assetWatcher ? `, and ${this.assetsDir}` : '')
+    );
+  }
+
+  _triggerChange() {
+    this._attachAssetWatcher();
+    this._scheduleDebouncedRebuild();
+  }
+
+  _scheduleDebouncedRebuild() {
+    if (this._stopped) {
+      return;
+    }
+    if (this._debounceTimer) {
+      clearTimeout(this._debounceTimer);
+    }
+    this._debounceTimer = setTimeout(async () => {
+      this._debounceTimer = null;
+      if (this._stopped) {
+        return;
+      }
+      await this.rebuild();
+    }, this.debounceMs);
+    if (typeof this._debounceTimer.unref === 'function') {
+      this._debounceTimer.unref();
+    }
+  }
+
+  _stopWatcher() {
+    for (const watcher of this._watchers) {
+      try {
+        watcher.close();
+      } catch (_) {
+        // ignore
+      }
+    }
+    this._watchers = [];
+    this._assetWatcher = null;
+    if (this._debounceTimer) {
+      clearTimeout(this._debounceTimer);
+      this._debounceTimer = null;
+    }
+  }
+
+  _isLoopback(req) {
+    const addr = req.socket && req.socket.remoteAddress ? req.socket.remoteAddress : '';
+    return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
+  }
+
+  _isAuthorized(req, url, { allowRendezvousKey = null } = {}) {
+    if (!this.lan || this._isLoopback(req)) {
+      return true;
+    }
+    if (allowRendezvousKey !== null && allowRendezvousKey === this.expectedRendezvousKey) {
+      return true;
+    }
+    const code = url.searchParams.get('code') || req.headers['x-ai2cli-code'];
+    return code === this.sessionCode;
+  }
+
+  _sendJson(res, status, payload) {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      'Content-Type': 'application/json; charset=utf-8',
+      'Content-Length': Buffer.byteLength(body),
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+    });
+    res.end(body);
+  }
+
+  _sendText(res, status, text, contentType = 'text/plain; charset=utf-8', extraHeaders = {}) {
+    res.writeHead(status, {
+      'Content-Type': contentType,
+      'Content-Length': Buffer.byteLength(text),
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+      ...extraHeaders,
+    });
+    res.end(text);
+  }
+
+  _serveAsset(res, req, assetPath, url) {
+    if (!this._isAuthorized(req, url)) {
+      this._sendJson(res, 401, { error: 'Session code required' });
+      return;
+    }
+    if (!this.assetsDir) {
+      this._sendJson(res, 404, { error: 'No assets directory' });
+      return;
+    }
+    let decoded;
+    try {
+      decoded = decodeURIComponent(assetPath);
+    } catch (_) {
+      this._sendJson(res, 400, { error: 'Invalid asset path' });
+      return;
+    }
+    if (!decoded) {
+      this._sendJson(res, 404, { error: 'Asset not found' });
+      return;
+    }
+    const segments = decoded.split('/');
+    if (
+      decoded.includes('\0') ||
+      decoded.includes('\\') ||
+      path.isAbsolute(decoded) ||
+      segments.some((part) => part === '' || part === '.' || part === '..')
+    ) {
+      this._sendJson(res, 400, { error: 'Invalid asset path' });
+      return;
+    }
+    const root = path.resolve(this.assetsDir);
+    const fullPath = path.resolve(root, decoded);
+    if (fullPath !== root && !fullPath.startsWith(root + path.sep)) {
+      this._sendJson(res, 403, { error: 'Asset path escapes assets directory' });
+      return;
+    }
+    let stat;
+    try {
+      stat = fs.statSync(fullPath);
+    } catch (_) {
+      this._sendJson(res, 404, { error: 'Asset not found' });
+      return;
+    }
+    if (!stat.isFile()) {
+      this._sendJson(res, 404, { error: 'Asset not found' });
+      return;
+    }
+    const etag = `"${stat.size}-${Math.round(stat.mtimeMs)}"`;
+    if (req.headers['if-none-match'] === etag) {
+      res.writeHead(304, {
+        ETag: etag,
+        'Cache-Control': 'no-cache',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.end();
+      return;
+    }
+    const stream = fs.createReadStream(fullPath);
+    res.writeHead(200, {
+      'Content-Type': contentTypeFor(fullPath),
+      'Content-Length': stat.size,
+      ETag: etag,
+      'Cache-Control': 'no-cache',
+      'Access-Control-Allow-Origin': '*',
+    });
+    stream.on('error', () => {
+      try {
+        res.destroy();
+      } catch (_) {
+        // ignore
+      }
+    });
+    stream.pipe(res);
+  }
+
+  async _handleRequest(req, res) {
+    const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
+    const pathname = url.pathname;
+    if (req.method === 'OPTIONS') {
+      res.writeHead(200, {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'origin, content-type, x-ai2cli-code',
+        'Access-Control-Allow-Methods': 'POST,OPTIONS,GET,HEAD,PUT',
+      });
+      res.end();
+      return;
+    }
+
+    if (pathname === '/' || pathname === '') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      this._sendJson(res, 200, {
+        name: 'ai2cli preview bridge',
+        formName: this.state.formName,
+        endpoints: [
+          'GET /preview/state',
+          'GET /preview/yail',
+          'GET /preview/poll?since=<stateSeq>&timeout=<ms>',
+          'GET /preview/events',
+          'GET /assets/<path>',
+          'GET /ode/download/file/<projectId>/<path>',
+          'POST /rendezvous/',
+          'GET /rendezvous/<key>',
+        ],
+      });
+      return;
+    }
+
+    if (pathname === '/rendezvous/' || pathname === '/rendezvous') {
+      if (req.method === 'POST') {
+        let body;
+        try {
+          body = await readBody(req);
+        } catch (err) {
+          this._sendJson(res, 400, { error: err.message });
+          return;
+        }
+        const params = new URLSearchParams(body.toString('utf8'));
+        const key = params.get('key');
+        if (!key) {
+          this._sendJson(res, 400, { error: 'Missing key' });
+          return;
+        }
+        const registration = {};
+        for (const [k, v] of params.entries()) {
+          registration[k] = v;
+        }
+        if (this.lan && !this._isAuthorized(req, url, { allowRendezvousKey: key })) {
+          this._sendText(res, 403, 'Invalid session key\n');
+          return;
+        }
+        this.registrations.set(key, registration);
+        this.state.companionRegistration = {
+          key,
+          ipaddr: registration.ipaddr || null,
+          port: registration.port || null,
+          version: registration.version || null,
+          webrtc: registration.webrtc || null,
+          os: registration.os || 'Android',
+          receivedAt: new Date().toISOString(),
+        };
+        this.state.stateSeq++;
+        this._notify();
+        this._sendText(res, 200, 'OK\n');
+        if (this.pushEnabled && key === this.expectedRendezvousKey) {
+          const ipaddr = registration.ipaddr;
+          if (ipaddr && registration.webrtc !== 'true') {
+            this._setCompanion(`http://${ipaddr}:8001`, this.sessionCode);
+            this.connectCompanion().catch(() => {});
+          } else if (registration.webrtc === 'true') {
+            this._log(
+              'Companion registered for WebRTC; the local bridge needs "Use Legacy Connection" in the Companion'
+            );
+          }
+        }
+        return;
+      }
+      if (req.method === 'GET') {
+        if (!this._isAuthorized(req, url)) {
+          this._sendJson(res, 401, { error: 'Session code required' });
+          return;
+        }
+        this._sendText(res, 200, 'ai2cli rendezvous endpoint\n');
+        return;
+      }
+    }
+
+    if (pathname === '/rendezvous/test' && req.method === 'GET') {
+      this._sendText(res, 200, 'Connection OK\n', 'application/json', { 'Cache-Control': 'no-cache' });
+      return;
+    }
+
+    if (pathname.startsWith('/rendezvous/') && req.method === 'GET') {
+      const key = decodeURIComponent(pathname.slice('/rendezvous/'.length));
+      if (this.lan && !this._isAuthorized(req, url, { allowRendezvousKey: key })) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      const registration = this.registrations.get(key);
+      const body = registration ? JSON.stringify(registration) : '';
+      res.writeHead(200, {
+        'Content-Type': 'application/json',
+        'Access-Control-Allow-Origin': '*',
+        'Cache-Control': 'no-cache, must-revalidate',
+        Expires: 'Fri, 01 Jan 1990 00:00:00 GMT',
+      });
+      res.end(body);
+      return;
+    }
+
+    if (pathname === '/preview/state' || pathname === '/preview/status') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      this._sendJson(res, 200, this.getState());
+      return;
+    }
+
+    if (pathname === '/preview/yail') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      if (!this.yail) {
+        this._sendJson(res, 503, {
+          error: this.state.generationError || 'No YAIL generated yet',
+          revision: this.state.revision,
+        });
+        return;
+      }
+      this._sendText(res, 200, this.yail, 'text/plain; charset=utf-8', {
+        'X-AI2CLI-Revision': String(this.state.revision),
+        'X-AI2CLI-StateSeq': String(this.state.stateSeq),
+      });
+      return;
+    }
+
+    if (pathname === '/preview/poll') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      const since = Number(url.searchParams.get('since') || '0');
+      const timeout = Math.max(
+        0,
+        Math.min(30000, Number(url.searchParams.get('timeout') || '10000'))
+      );
+      const data = this.getState();
+      if (data.stateSeq > since || timeout === 0) {
+        this._sendJson(res, 200, data);
+        return;
+      }
+      await new Promise((resolve) => {
+        const waiter = {
+          since,
+          resolve: (state) => {
+            try {
+              this._sendJson(res, 200, state);
+            } finally {
+              resolve();
+            }
+          },
+          timer: null,
+        };
+        waiter.timer = setTimeout(() => {
+          this._pollWaiters.delete(waiter);
+          try {
+            this._sendJson(res, 200, this.getState());
+          } finally {
+            resolve();
+          }
+        }, timeout);
+        if (typeof waiter.timer.unref === 'function') {
+          waiter.timer.unref();
+        }
+        this._pollWaiters.add(waiter);
+        res.on('close', () => {
+          if (this._pollWaiters.has(waiter)) {
+            clearTimeout(waiter.timer);
+            this._pollWaiters.delete(waiter);
+            resolve();
+          }
+        });
+      });
+      return;
+    }
+
+    if (pathname === '/preview/events') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      res.writeHead(200, {
+        'Content-Type': 'text/event-stream; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        Connection: 'keep-alive',
+        'Access-Control-Allow-Origin': '*',
+      });
+      res.write(`retry: 1000\nevent: state\ndata: ${JSON.stringify(this.getState())}\n\n`);
+      this._sseClients.add(res);
+      req.on('close', () => {
+        this._sseClients.delete(res);
+      });
+      return;
+    }
+
+    if (pathname.startsWith('/assets/')) {
+      this._serveAsset(res, req, pathname.slice('/assets/'.length), url);
+      return;
+    }
+
+    if (pathname.startsWith('/ode/download/file/')) {
+      const rest = pathname.slice('/ode/download/file/'.length);
+      const slash = rest.indexOf('/');
+      if (slash === -1) {
+        this._sendJson(res, 404, { error: 'Asset not found' });
+        return;
+      }
+      const projectId = decodeURIComponent(rest.slice(0, slash));
+      const assetPath = rest.slice(slash + 1);
+      if (!projectId || !assetPath) {
+        this._sendJson(res, 404, { error: 'Asset not found' });
+        return;
+      }
+      this._serveAsset(res, req, assetPath, url);
+      return;
+    }
+
+    this._sendJson(res, 404, { error: 'Not found' });
+  }
+
+  async start() {
+    if (this._stopped) {
+      throw new Error('Bridge has been stopped');
+    }
+    // Always validate the project and generate REPL YAIL before serving anything.
+    try {
+      await this._rebuildInternal(true);
+    } catch (err) {
+      this._closeYailSession();
+      throw err;
+    }
+
+    this.server = http.createServer((req, res) => {
+      this._handleRequest(req, res).catch((err) => {
+        try {
+          if (!res.headersSent) {
+            this._sendJson(res, 500, { error: err.message || String(err) });
+          } else {
+            res.end();
+          }
+        } catch (_) {
+          // ignore
+        }
+      });
+    });
+    await new Promise((resolve, reject) => {
+      this.server.once('error', reject);
+      this.server.listen(this.requestedPort, this.host, () => resolve());
+    });
+    this.server.on('error', (err) => this._log(`preview server error: ${err.message}`));
+    this.port = this.server.address().port;
+    this.state.server = { host: this.host, port: this.port, lan: this.lan };
+    this.state.stateSeq++;
+    this._heartbeatTimer = setInterval(() => {
+      for (const res of this._sseClients) {
+        try {
+          res.write(': ping\n\n');
+        } catch (_) {
+          this._sseClients.delete(res);
+        }
+      }
+    }, 15000);
+    if (typeof this._heartbeatTimer.unref === 'function') {
+      this._heartbeatTimer.unref();
+    }
+
+    this._startWatcher();
+
+    if (this.usbOptions) {
+      try {
+        this.usb = setupUsb({
+          port: this.port,
+          device: this.usbOptions.device,
+          adbPath: this.usbOptions.adbPath,
+        });
+        this.state.usb = {
+          serial: this.usb.serial,
+          bridgePort: this.usb.bridgePort,
+          forward: this.usb.forward,
+          reverse: this.usb.reverse,
+          companionUrl: this.usb.companionUrl,
+        };
+        this._setCompanion(this.usb.companionUrl, this.usb.hmacKey);
+        // The Companion may still be starting its AppInvHTTPD; connectCompanion
+        // schedules the retry loop if it is not reachable yet.
+        await this.connectCompanion();
+      } catch (err) {
+        await this.stop();
+        throw err;
+      }
+    } else if (this.companionUrl) {
+      const companion = this._setCompanion(this.companionUrl, this.defaultHmacKey);
+      await this.connectCompanion();
+      if (!companion.connected) {
+        this.scheduleConnectRetry(companion, 60);
+      }
+    }
+
+    this._notify();
+    return this;
+  }
+
+  async stop() {
+    if (this._stopped) {
+      return;
+    }
+    this._stopped = true;
+    this._stopWatcher();
+    this._stopValuePolling();
+    this._closeYailSession();
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+    if (this._heartbeatTimer) {
+      clearInterval(this._heartbeatTimer);
+      this._heartbeatTimer = null;
+    }
+    for (const waiter of Array.from(this._pollWaiters)) {
+      clearTimeout(waiter.timer);
+      this._pollWaiters.delete(waiter);
+      try {
+        waiter.resolve(this.getState());
+      } catch (_) {
+        // ignore
+      }
+    }
+    for (const res of Array.from(this._sseClients)) {
+      try {
+        res.end();
+      } catch (_) {
+        // ignore
+      }
+      this._sseClients.delete(res);
+    }
+    if (this.usb) {
+      cleanupUsb(this.usb);
+    }
+    const server = this.server;
+    this.server = null;
+    if (server) {
+      await new Promise((resolve) => {
+        server.close(() => resolve());
+        if (typeof server.closeAllConnections === 'function') {
+          server.closeAllConnections();
+        }
+      });
+    }
+    if (this._pushChain) {
+      try {
+        await this._pushChain;
+      } catch (_) {
+        // ignore
+      }
+    }
+  }
+}
+
+function createPreviewBridge(options) {
+  return new PreviewBridge(options);
+}
+
+module.exports = {
+  PreviewBridge,
+  createPreviewBridge,
+  setupUsb,
+  cleanupUsb,
+  sha1Hex,
+  hmacSha1Hex,
+  quoteUnicode,
+  PROTECT_ENUM_ANDROID,
+  DEFAULT_PORT,
+  COMPANION_PACKAGE,
+  COMPANION_ACTIVITY,
+  defaultAssetsDir,
+  findProjectProperties,
+  parseSimpleProperties,
+  listAssets,
+  getCompanionVersion,
+  putAsset,
+  postNewblocks,
+  pollCompanionValues,
+};

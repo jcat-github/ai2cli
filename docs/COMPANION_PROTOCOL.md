@@ -1,0 +1,304 @@
+# MIT AI2 Companion REPL Protocol (Pinned Upstream Spike)
+
+Status: protocol reference for the Phase 2 `ai2cli preview` bridge. Everything below was
+inspected in the pinned `mit-cml/appinventor-sources` commit
+`7109052d8fd0dac78c54d3bf711e00d787ea04ce` (see `vendor/UPSTREAM.md`). No MIT Companion APK or
+branding is vendored or redistributed by this repository; the user installs MIT AI2 Companion
+on their own device.
+
+Source files inspected:
+
+| Topic | Upstream path at pinned commit |
+| --- | --- |
+| Editor-side REPL driver / queue / payload wrapping / HMAC | `appinventor/blocklyeditor/src/replmgr.js` |
+| Companion form intent handling, HTTPD startup, direct mode | `appinventor/components/src/com/google/appinventor/components/runtime/ReplForm.java` |
+| HMAC seed derivation, HTTPD/WebRTC toggles, phone metadata | `appinventor/components/src/com/google/appinventor/components/runtime/PhoneStatus.java` |
+| Companion HTTP server endpoints | `appinventor/components/src/com/google/appinventor/components/runtime/util/AppInvHTTPD.java` |
+| Return-value queue / JSON shape | `appinventor/components/src/com/google/appinventor/components/runtime/util/RetValManager.java` |
+| Asset download from editor server | `appinventor/components/src/com/google/appinventor/components/runtime/util/AssetFetcher.java` |
+| REPL Scheme helpers (`process-repl-input`, `clear-current-form`, `init-runtime`) | `appinventor/buildserver/src/com/google/appinventor/buildserver/resources/runtime.scm` |
+| USB launch helper (`adb forward`, `rundirect` intent) | `appinventor/misc/emulator-support/aiStarter.py` |
+| Companion launcher form (QR/code/direct flows) | `appinventor/aiplayapp/src/edu/mit/appinventor/aicompanion3/Screen1.yail` |
+| Rendezvous server endpoints | `appinventor/misc/rendezvous/rendezvous.js` |
+
+## 1. Handshake / connection flows
+
+There are three ways the editor and Companion can meet. Only the first two are implemented by
+the local bridge; WebRTC is documented for completeness and out of scope.
+
+### 1.1 USB direct mode (implemented by `ai2cli preview --usb`)
+
+1. Host maps the phone's AppInvHTTPD port back to the host loopback:
+   `adb -s <device> forward tcp:8001 tcp:8001`.
+2. Host launches the Companion's JSON form activity with the `rundirect` boolean extra:
+   `adb -s <device> shell am start -a android.intent.action.VIEW -n edu.mit.appinventor.aicompanion3/.Screen1 --ez rundirect true`.
+3. `ReplForm.processExtrasAndData()` sees `rundirect=true`, sets `isDirect=true` and
+   `assetsLoaded=true`. When it cold-starts, it calls `startHTTPD(true)` and
+   `httpdServer.setHmacKey("emulator")`. `secure=true` means AppInvHTTPD only accepts HTTP
+   connections whose socket peer address is `127.0.0.1` (adb forward satisfies this).
+4. The host acts as the editor and drives the Companion HTTP endpoints on `127.0.0.1:8001`
+   (§2). The HMAC key is the literal string `emulator` and no session code is required.
+5. `GET /_getversion` in secure mode resets the phone sequence counter to `1` and clears the
+   currently loaded form; call it once after launch before the first code push.
+
+`ai2cli preview --usb` additionally runs
+`adb -s <device> reverse tcp:<bridgePort> tcp:<bridgePort>` so the phone's own loopback can reach
+the local bridge HTTP server (used by the bridge rendezvous/asset endpoints; see §2.3 and §4).
+`adb reverse` does **not** replace the `adb forward` needed for the editor → Companion HTTPD
+direction.
+
+### 1.2 Legacy rendezvous code / QR flow (implemented in `--lan` and loopback modes)
+
+The Companion's own Screen1 form (built from `appinventor/aiplayapp`) drives this flow:
+
+1. The editor picks a six-letter code and shows it as text and as a QR code. When
+   `includeQRcode` is enabled the QR payload is `<rendezvousServer>;<code>`; otherwise just
+   `<code>` (`Blockly.ReplMgr.makeDialogMessage`).
+2. The user enters/scans the code in the Companion. `processcode` runs:
+   - `PhoneStatus1.WebRTC = not CheckBox1.Checked` ("Use Legacy Connection" checkbox checked
+     means WebRTC is false);
+   - `extractRendezvousServer(code)` splits `server;code` and, when present, stores the server;
+   - `PhoneStatus.setHmacSeedReturnCode(code, server)`: when **not** using WebRTC it sets the
+     HTTPD HMAC key to the raw code string; it always returns `SHA1(code)` hex, the rendezvous
+     lookup key;
+   - `startHTTPD(false)` (non-secure; accepts connections from any LAN peer);
+   - `callrendezvous`: `POST http://<server>/rendezvous/` with form-urlencoded fields
+     `key=<sha1(code)>`, `ipaddr`, `port=9987`, `webrtc`, `version`, `api`, `installer`, `aid`,
+     `r2`, `useproxy` (the last two are `true` in the launcher form).
+3. The editor polls `GET <rendezvous>/rendezvous/<key>` until the server returns the stored JSON
+   registration (the rendezvous server stores the posted params verbatim for ~2 minutes).
+4. The editor then talks to the Companion's AppInvHTTPD at `http://<ipaddr>:8001` using the
+   session code as HMAC key (§2).
+
+In legacy mode `webrtc` is the string `"false"`; `websocket` is not used at all. The bridge's
+rendezvous endpoints mimic `appinventor/misc/rendezvous/rendezvous.js` (§2.3).
+
+### 1.3 WebRTC mode (out of scope)
+
+Newer Companion builds default to WebRTC (the "Use Legacy Connection" checkbox is unchecked).
+`PhoneStatus.setHmacSeedReturnCode` then does **not** set an HTTPD HMAC key; the launcher posts
+SDP/ICE data to `/rendezvous2/` and the editor exchanges data-channel messages. This bridge does
+not implement WebRTC; for the code/QR flow the user must enable "Use Legacy Connection" in the
+Companion, or use the USB direct mode above.
+
+## 2. HTTP endpoints
+
+### 2.1 Companion AppInvHTTPD (phone side, port 8001; host reaches it via `adb forward` or LAN)
+
+All responses carry permissive CORS headers in upstream (`Access-Control-Allow-Origin: *`,
+allowing `POST,OPTIONS,GET,HEAD,PUT`).
+
+#### `GET /_getversion`
+
+Response JSON (typical):
+
+```json
+{ "version": "2.81", "fingerprint": "...", "installer": "com.android.vending",
+  "package": "edu.mit.appinventor.aicompanion3", "fqcn": true }
+```
+
+- `fqcn: true` means the Companion accepts fully-qualified component class names (the bridge's
+  generated YAIL always uses FQCNs such as
+  `com.google.appinventor.components.runtime.Button`).
+- In `secure` mode (USB direct) the phone side sets its sequence counter to `1` and calls
+  `form.clear()` on the UI thread. The editor treats this as the start of a session.
+
+#### `POST /_newblocks` (also accepts GET query params; editor sends form-urlencoded body)
+
+Parameters:
+
+| Param | Meaning |
+| --- | --- |
+| `seq` | Integer sequence number, starts at 1 and increments per accepted push. Phone tolerates `seq` equal to its counter or the counter + 1, then stores `seq = iseq + 1`. |
+| `blockid` | `-1` for non-block/form-level code, `-2` for chunk-load errors (WebRTC chunker only), or a quoted Blockly block id such as `"abc123"`. Sent literally, including quotes, for real block ids. |
+| `code` | YAIL/Scheme source for this push (see §3). |
+| `mac` | Hex HMAC-SHA1 over the ASCII concatenation `code + seq + blockid` using the session HMAC key (`"emulator"` in USB direct mode, otherwise the raw session code). Empty/invalid => `{ "status": "BAD", "message": "Security Error: Invalid MAC" }`; missing key => `"Security Error: No HMAC Key"`; out-of-window seq => `"Security Error: Invalid Seq"`. |
+
+The phone wraps `code` internally as:
+
+```scheme
+(begin (require <com.google.youngandroid.runtime>)
+       (process-repl-input <blockid> (begin <code> )))
+```
+
+and evaluates it with Kawa (`scheme.eval`). If `code` equals exactly `#f`, evaluation is skipped
+(the editor's poller uses that as a keepalive). Evaluated code runs via `process-repl-input` on
+the UI thread through a `delay`; return values/errors are appended to `RetValManager` and the
+response is `RetValManager.fetch(false)`.
+
+Response body is JSON: `{ "status": "OK", "values": [ ... ] }` on the normal path, or the
+`{ "status": "BAD", "message": "..." }` security error form. A Scheme exception during eval is
+caught by AppInvHTTPD and appended as a return entry with `status: "BAD"` and the exception text
+as `value` (blockid is the request's blockid).
+
+#### `POST /_values` (body ignored; GET also works)
+
+Blocking fetch (`RetValManager.fetch(true)`): waits up to ~10 seconds for pending return values,
+then returns `{ "status": "OK", "values": [ ... ] }` and clears the queue. The editor posts
+`IGNORED=STUFF` in a loop.
+
+#### `GET /_extensions?extensions=<JSON array>`
+
+Loads external components on the phone (`form.loadComponents`), returning plain text `OK` or a
+FAIL JSON object. Not used by the minimal bridge (Phase 1 does not hydrate external components).
+
+#### `PUT /?filename=<relative path>` (any URI path; query `filename`)
+
+Asset upload fallback used for emulator/legacy non-fetchassets paths and the only asset path
+that does not require HTTPS. The body is the raw file bytes. The phone rejects filenames
+starting with `..`, ending with `..`, or containing `../`, and writes the file under its REPL
+asset directory (`replAssetDir`, created on startup), creating parent directories as needed.
+Returns plain-text `OK` (HTTP 200) or `NOTOK` (HTTP 500).
+
+The upstream editor strips the leading path component before uploading: an asset stored in the
+project as `assets/foo.png` is uploaded as `filename=foo.png`; nested paths such as
+`external_comps/x/classes.jar` keep everything after the first slash. `http://127.0.0.1:8001/`
+is the base URL in USB direct mode.
+
+#### `GET /<file>` (fallback)
+
+AppInvHTTPD serves static files from the REPL asset directory for any other GET URI.
+
+### 2.2 Companion assets via `AssetFetcher` (editor server side)
+
+For the default Android path (`hasfetchassets = true`) the editor does **not** PUT the asset;
+instead it sends a REPL call:
+
+```scheme
+(AssetFetcher:fetchAssets "<cookie>" "<projectId>" "<editorOrigin>" "<asset>")
+```
+
+The Companion then performs:
+
+```
+GET <editorOrigin>/ode/download/file/<projectId>/<asset>
+Cookie: AppInventor = <cookie>
+If-None-Match: <etag>   (when a hash is cached)
+```
+
+handling `200` (write file, remember `ETag`) and `304` (reuse cached file), and reports
+`assetTransferred` / `assetTransferFailed` return values. Note two constraints of the pinned
+upstream `AssetFetcher.java`: the connection is cast to `HttpsURLConnection` (so plain `http://`
+origins fail in that code path), and the downloaded asset is placed in the Companion asset
+directory (with special handling for external component `classes.jar` files).
+
+The local bridge therefore:
+- serves the same download route over loopback (`http://127.0.0.1:<bridgePort>/ode/download/file/<projectId>/<asset>`)
+  for mock clients / local tooling / optional HTTPS-terminated deployments, and
+- delivers project assets to the phone over the legacy `PUT /?filename=...` route (which works
+  over plain HTTP + `adb forward` and requires no cookie), pushing assets before the YAIL that
+  references them. This is why the bridge does not need to emit `AssetFetcher` Scheme calls.
+
+### 2.3 Rendezvous endpoints (bridge implements these too)
+
+- `POST /rendezvous/` — form-urlencoded body as in §1.2. Stores the parsed fields under `key`
+  (for the bridge: in process memory) and responds `200` `text/plain` body `OK\n` with
+  `Access-Control-Allow-Origin: *`. `GET /rendezvous/test` returns `Connection OK\n`.
+- `GET /rendezvous/<key>` — `200` `application/json`; returns the stored JSON object, or an
+  empty body if the key is unknown. Caching headers match upstream (`no-cache`).
+- The bridge does not implement `/rendezvous2/` (WebRTC signaling).
+
+## 3. REPL YAIL payload and Scheme preamble
+
+`ai2cli generate-yail ... --repl` calls `AI.Yail.getFormYail(formJson, packageName, true, workspace)`.
+The generated text is a single `(begin ...)` form:
+
+```scheme
+(begin
+ (clear-current-form)
+ ;;; Screen1
+ (do-after-form-creation (set-and-coerce-property! 'Screen1 ...))
+ ;;; <component>
+ (add-component <parent> <fully-qualified-class> <name> ...)
+ ...
+ (define-event ...)
+ (def ...)
+ (init-runtime)
+ (initialize-components 'Screen1 'Comp1 ...)
+)
+```
+
+Contrast with app YAIL (`forRepl=false`), which emits `#|\n$Source $Yail\n|#` plus
+`(define-form <package> <form> #f)`, `(require <com.google.youngandroid.runtime>)`, component
+lines, `(init-runtime)` and blocks.
+
+Requirements observed in the pinned sources:
+
+- The `(require <com.google.youngandroid.runtime>)` is injected by AppInvHTTPD's wrapper; the
+  REPL body itself does not contain it (Phase 1's `--repl` validation must not require it).
+- **Macro preamble**: on the first code push of a session the editor prepends
+  `PROTECT_ENUM_ANDROID` (used by dropdown/enum blocks):
+
+  ```scheme
+  (define-syntax protect-enum
+    (lambda (x)
+      (syntax-case x ()
+        ((_ enum-value number-value)
+          (if (< com.google.appinventor.components.common.YaVersion:BLOCKS_LANGUAGE_VERSION 34)
+            #'number-value
+            #'enum-value)))))
+  ```
+
+  It is sent once per session before the form code. `PROTECT_ENUM_IOS` exists for iOS only.
+- **Unicode quoting**: the editor runs code through `Blockly.ReplMgr.quoteUnicode`, which turns
+  every character outside `0x20..0x7e` to a Kawa `\uXXXX` escape except `\n` (newline is kept).
+  The bridge applies the same transform to code and to asset filenames placed in code.
+- **Chunking** (editor WebRTC path): code can be split into 15000-character string chunks wrapped
+  as `(define Q1 "")`, `(set! Q1 (string-append Q1 "..."))`, `(eval (read (open-input-string Q1)))`,
+  `(set! Q1 #!null)`. In the plain HTTP path upstream concatenates queued pieces and sends one
+  request; the local bridge sends one push per revision and relies on `(clear-current-form)` at
+  the start of the REPL form to reload the screen.
+- **Block IDs / live updates**: upstream sends only changed top-level blocks with the block's id
+  as `blockid`; the bridge regenerates the full `--repl` form and sends it with `blockid=-1`,
+  after bumping `seq`. The generated form starts with `(clear-current-form)`, so a full reload is
+  idempotent.
+
+## 4. Asset and live-reload responsibilities in the local bridge
+
+- The bridge binds its HTTP server to `127.0.0.1` by default; `--usb` maps that port to the
+  phone with `adb reverse` and maps the phone's AppInvHTTPD to the host with `adb forward`.
+- `--lan` binds all interfaces and requires a session code; non-loopback callers must present
+  the code (query/header), rendezvous registrations must use `key = SHA1(code)`, and the bridge
+  then drives the phone at `http://<ipaddr>:8001` with HMAC key = the code.
+- The bridge exposes its own read-only endpoints for tooling and tests:
+  - `GET /preview/yail` — latest valid `--repl` YAIL.
+  - `GET /preview/state` — revision, form/package, asset list, Companion registration, last push.
+  - `GET /preview/poll?since=<rev>` — long-poll for revision changes.
+  - `GET /preview/events` — Server-Sent Events stream (`update` events with state JSON).
+  - `GET /assets/<path>` and `GET /ode/download/file/<projectId>/<path>` — project asset bytes.
+  - `POST /rendezvous/` and `GET /rendezvous/<key>` — Companion rendezvous endpoints.
+- Watcher inputs: the `.scm` file, the `.bky` file, and every file under the project's `assets/`
+  directory (if present). Each debounced change triggers static validation + REPL generation; on
+  success the revision increments, clients are notified, and the bridge pushes assets and the
+  new YAIL to a reachable Companion. On validation failure the last valid YAIL/revision stays
+  available and the error is reported in `/preview/state`.
+
+## 5. Version / `YaVersion` checks
+
+- `/_getversion` returns `version`, `fqcn`, package and installer. Upstream checks the version
+  against an acceptable list and warns when it is too old; the local bridge records the version
+  and requires `fqcn: true` for the fully-qualified component names it emits, warning otherwise.
+- Project `.scm` files carry a top-level `YaVersion` (e.g. `"76"`) and per-component `$Version`;
+  block upgrades are applied in-memory by the upstream `Blockly.Versioning.upgrade` while blocks
+  load (Phase 1 harness). The bridge does not rewrite `.scm` versions and does not call a
+  buildserver. Block enum syntax depends on
+  `com.google.appinventor.components.common.YaVersion:BLOCKS_LANGUAGE_VERSION` (34 in the
+  `protect-enum` macro), which the Companion runtime supplies.
+- No Companion APK redistribution, branding, or auto-update is involved; the user supplies their
+  own MIT AI2 Companion installation.
+
+## 6. Return values (`RetValManager` JSON entries)
+
+Returned arrays contain objects of these shapes (all wrapped in `{status:"OK", values:[...]}`):
+
+- `{type:"return", blockid, status:"OK"|"BAD", value}` — evaluation result or Scheme error.
+- `{type:"error", status:"OK", value}` — fatal/alert error (e.g. asset fetch failure dialog).
+- `{type:"log", blockid, status, level, item}` — log line.
+- `{type:"assetTransferred", status:"OK", value:<asset>}` — asset fetch completed.
+- `{type:"assetTransferFailed", value:<asset>, message}` (emitted by newer runtime/RetVal paths).
+- `{type:"pushScreen"|"popScreen", status:"OK", screen}` / `value`.
+- `{type:"extensionsLoaded", status:"OK"}`.
+- `{type:"startCache", status:"OK"}`.
+
+The bridge parses `values` from each `/_newblocks` response and from `/_values` polls, prints
+`log`/`error` entries, and reports `BAD` return values (including `blockid=-1` form errors).

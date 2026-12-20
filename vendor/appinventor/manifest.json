@@ -1,0 +1,30 @@
+{
+  "upstream": {
+    "repo": "https://github.com/mit-cml/appinventor-sources",
+    "commit": "7109052d8fd0dac78c54d3bf711e00d787ea04ce",
+    "retrieved": "2026-12-20",
+    "license": "Apache-2.0",
+    "blocklyVersion": "13.5.1"
+  },
+  "runtimeScriptOrder": [
+    "msg/messages.nocache.js",
+    "blockly-all.js",
+    "component-types.js",
+    "plugins/scroll-options-13.5.1.min.js",
+    "plugins/workspace-search-13.5.1.min.js",
+    "plugins/block-dynamic-connection-13.5.1.min.js",
+    "plugins/blockly-field-colour-13.5.1.min.js",
+    "plugins/workspace-multiselect-pr154-4ae05c1.min.js"
+  ],
+  "assets": {
+    "blockly-all.js": "Upstream ant BlocklyCompile output (modified Blockly + blocklyeditor + plugins)",
+    "simple_components.json": "Upstream ant components output (ComponentDescriptorGenerator)",
+    "simple_components_build_info.json": "Upstream ant components output (runtime build metadata)",
+    "component-types.js": "Upstream BlocklyTestbed wrapper around simple_components.json",
+    "msg/messages.nocache.js": "Upstream ant BlocklyTranslationGenerator output",
+    "plugins/": "Upstream appengine/war/static/js plugin files loaded by karma.conf.js",
+    "src/blockly/blockly_compressed.js": "Copied from appinventor/lib/blockly at the pinned commit",
+    "src/blocklyeditor/": "Copied client-side compiler/migration/component scripts at the pinned commit",
+    "src/components/common/YaVersion.java": "Copied upstream version constants at the pinned commit"
+  }
+}

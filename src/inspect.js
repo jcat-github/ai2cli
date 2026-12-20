@@ -1,0 +1,623 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { spawnSync } = require('child_process');
+const { parseScm } = require('./scm');
+const { readJavaProperties } = require('./properties');
+const { resolveProject } = require('./scaffold');
+const { detectJava, detectAnt } = require('./tool-detect');
+const {
+  VENDOR_DIR,
+  BLOCKLY_VERSION,
+  getScriptOrder,
+} = require('./upstream');
+
+const REPO_ROOT = path.resolve(__dirname, '..');
+const COMPANION_PACKAGE = 'edu.mit.appinventor.aicompanion3';
+const KEY_COMPONENT_PROPERTIES = ['Title', 'Text', 'Hint', 'Picture', 'Source'];
+
+function safeStat(target) {
+  try {
+    return fs.lstatSync(target);
+  } catch (err) {
+    if (err.code === 'ENOENT') {
+      return null;
+    }
+    throw err;
+  }
+}
+
+function firstLine(text) {
+  return String(text || '')
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .find(Boolean) || '';
+}
+
+function findPropertiesUpward(startDir) {
+  let dir = path.resolve(startDir);
+  for (let i = 0; i < 12; i++) {
+    for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
+      const candidate = path.join(dir, rel);
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      } catch (_) {
+        // Try the next candidate.
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return null;
+}
+
+function packageForScreen(propertiesPath, screenName) {
+  if (!propertiesPath) {
+    return null;
+  }
+  const properties = readJavaProperties(propertiesPath);
+  if (!properties.main) {
+    return null;
+  }
+  const lastDot = properties.main.lastIndexOf('.');
+  if (lastDot === -1) {
+    return null;
+  }
+  const packagePrefix = properties.main.slice(0, lastDot);
+  const mainScreen = properties.main.slice(lastDot + 1);
+  return mainScreen === screenName
+    ? properties.main
+    : `${packagePrefix}.${screenName}`;
+}
+
+function findDescendant(block, localName, predicate) {
+  const nodes = Array.from(block.getElementsByTagName('*'));
+  for (const node of nodes) {
+    if (node.localName === localName && (!predicate || predicate(node))) {
+      return node;
+    }
+  }
+  return null;
+}
+
+function descendantText(block, localName, fieldName) {
+  const node = findDescendant(
+    block,
+    localName,
+    (candidate) => !fieldName || candidate.getAttribute('name') === fieldName
+  );
+  return node ? String(node.textContent || '').trim() : '';
+}
+
+function titleOrField(block, name) {
+  return (
+    descendantText(block, 'field', name) ||
+    descendantText(block, 'title', name) ||
+    ''
+  );
+}
+
+function summarizeBlock(block) {
+  const type = block.getAttribute('type') || 'unknown';
+  if (type === 'component_event') {
+    const mutation = findDescendant(
+      block,
+      'mutation',
+      (node) => node.hasAttribute('event_name')
+    );
+    const instance =
+      (mutation && mutation.getAttribute('instance_name')) ||
+      titleOrField(block, 'COMPONENT_SELECTOR') ||
+      '?';
+    const event = (mutation && mutation.getAttribute('event_name')) || '?';
+    return `event ${instance}.${event}`;
+  }
+  const legacyEvent = type.match(/^(.+)_([A-Z][A-Za-z0-9_]*)$/);
+  if (legacyEvent) {
+    return `event ${legacyEvent[1]}.${legacyEvent[2]}`;
+  }
+  if (type === 'procedures_defnoreturn' || type === 'procedures_defreturn') {
+    const name = titleOrField(block, 'NAME') || '?';
+    return `procedure ${name}`;
+  }
+  if (type === 'global_declaration') {
+    const name = titleOrField(block, 'NAME') || titleOrField(block, 'VAR') || '?';
+    return `global ${name}`;
+  }
+  return `block ${type}`;
+}
+
+function readTopLevelBlocks(bkyPath) {
+  if (!safeStat(bkyPath)) {
+    return { missing: true, summaries: [] };
+  }
+  const xml = fs.readFileSync(bkyPath, 'utf8');
+  let dom;
+  try {
+    // Load jsdom lazily so routine validate/generate commands do not pay its
+    // startup cost when only tree/inspect needs XML DOM parsing.
+    const { JSDOM } = require('jsdom');
+    dom = new JSDOM(xml, { contentType: 'text/xml' });
+    const doc = dom.window.document;
+    const parserError = doc.querySelector('parsererror');
+    if (parserError) {
+      throw new Error(firstLine(parserError.textContent) || 'XML parse error');
+    }
+    const root = doc.documentElement;
+    if (!root || root.localName !== 'xml') {
+      throw new Error('root element must be <xml>');
+    }
+    const summaries = Array.from(root.children)
+      .filter((node) => node.localName === 'block')
+      .map(summarizeBlock);
+    return { missing: false, summaries };
+  } finally {
+    if (dom) {
+      dom.window.close();
+    }
+  }
+}
+
+function formatComponentProperties(component) {
+  const parts = [];
+  for (const key of KEY_COMPONENT_PROPERTIES) {
+    const value = component[key];
+    if (typeof value === 'string' && value.trim() !== '') {
+      parts.push(`${key}=${JSON.stringify(value)}`);
+    }
+  }
+  return parts.length ? ` ${parts.join(' ')}` : '';
+}
+
+function componentLines(component, depth) {
+  if (!component || typeof component !== 'object') {
+    return [];
+  }
+  const indent = '  '.repeat(depth);
+  const lines = [
+    `${indent}${component.$Name} (${component.$Type})${formatComponentProperties(component)}`,
+  ];
+  if (Array.isArray(component.$Components)) {
+    for (const child of component.$Components) {
+      lines.push(...componentLines(child, depth + 1));
+    }
+  }
+  return lines;
+}
+
+function collectScmFiles(sourceDir, rootDir) {
+  const results = [];
+  function walk(dir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && /\.scm$/i.test(entry.name)) {
+        results.push(full);
+      }
+    }
+  }
+  walk(sourceDir);
+  return results.sort((a, b) => {
+    const relA = path.relative(rootDir, a);
+    const relB = path.relative(rootDir, b);
+    return relA < relB ? -1 : relA > relB ? 1 : 0;
+  });
+}
+
+function formatScreenSection(screen) {
+  const parsed = parseScm(fs.readFileSync(screen.scmPath, 'utf8'));
+  const lines = [];
+  lines.push(
+    screen.packageName
+      ? `${screen.name} (${screen.packageName})`
+      : `${screen.name}`
+  );
+  for (const line of componentLines(parsed.formObject.Properties, 1)) {
+    lines.push(line);
+  }
+  const blocks = readTopLevelBlocks(screen.bkyPath);
+  if (blocks.missing) {
+    lines.push(`  Blocks: missing ${path.basename(screen.bkyPath)}`);
+  } else {
+    lines.push(`  Blocks (${blocks.summaries.length} top-level):`);
+    if (blocks.summaries.length === 0) {
+      lines.push('    (none)');
+    } else {
+      for (const summary of blocks.summaries) {
+        lines.push(`    ${summary}`);
+      }
+    }
+  }
+  return lines;
+}
+
+/**
+ * Build a compact, read-only hierarchy/summary of a project directory or one
+ * .scm screen. Never writes files.
+ */
+function inspectTarget(target) {
+  if (!target) {
+    throw new Error('tree requires a project directory or .scm file');
+  }
+  const absolute = path.resolve(target);
+  let stat;
+  try {
+    stat = fs.statSync(absolute);
+  } catch (_) {
+    throw new Error(`Target not found: ${target}`);
+  }
+
+  const lines = [];
+  let screens = [];
+  if (stat.isDirectory()) {
+    const project = resolveProject(absolute);
+    const projectName = project.properties.name || path.basename(project.projectRoot);
+    const main = project.main || project.properties.main || '';
+    lines.push(`Project: ${projectName} (${main})`);
+    const propertiesRel = path.relative(project.projectRoot, project.propertiesPath);
+    lines.push(`  properties: ${propertiesRel.split(path.sep).join('/')}`);
+    const scmFiles = collectScmFiles(project.sourceDir, project.projectRoot);
+    screens = scmFiles.map((scmPath) => {
+      const name = path.basename(scmPath, path.extname(scmPath));
+      return {
+        name,
+        scmPath,
+        bkyPath: scmPath.replace(/\.scm$/i, '.bky'),
+        packageName: `${project.packagePrefix}.${name}`,
+      };
+    });
+    lines.push(`  screens: ${screens.length}`);
+    if (screens.length === 0) {
+      lines.push('  (no .scm screens found)');
+    }
+    lines.push('');
+  } else if (stat.isFile() && /\.scm$/i.test(absolute)) {
+    const name = path.basename(absolute, path.extname(absolute));
+    const propertiesPath = findPropertiesUpward(path.dirname(absolute));
+    screens = [
+      {
+        name,
+        scmPath: absolute,
+        bkyPath: absolute.replace(/\.scm$/i, '.bky'),
+        packageName: packageForScreen(propertiesPath, name),
+      },
+    ];
+  } else {
+    throw new Error(`Expected a project directory or .scm file: ${target}`);
+  }
+
+  const sections = screens.map((screen) => formatScreenSection(screen).join('\n'));
+  lines.push(sections.join('\n\n'));
+  return lines.join('\n').replace(/\n+$/, '') + '\n';
+}
+
+function runSpawn(command, args, options) {
+  const result = spawnSync(command, args, {
+    encoding: 'utf8',
+    timeout: options.timeout || 10000,
+    env: options.env || process.env,
+  });
+  if (result.error) {
+    return {
+      ok: false,
+      stdout: result.stdout || '',
+      stderr: result.stderr || '',
+      error: result.error,
+    };
+  }
+  return {
+    ok: result.status === 0,
+    status: result.status,
+    stdout: result.stdout || '',
+    stderr: result.stderr || '',
+  };
+}
+
+function readIntConstant(source, name) {
+  const match = source.match(
+    new RegExp(`public\\s+static\\s+final\\s+int\\s+${name}\\s*=\\s*(\\d+)\\s*;`)
+  );
+  return match ? match[1] : null;
+}
+
+function checkVendorIntegrity() {
+  const lines = [];
+  const checks = { blockly: false, simpleComponents: false, buildInfo: false, yaVersion: false };
+
+  const scriptFiles = getScriptOrder();
+  const missingScripts = scriptFiles.filter((file) => {
+    try {
+      const stat = fs.statSync(file);
+      return !stat.isFile() || stat.size === 0;
+    } catch (_) {
+      return true;
+    }
+  });
+  if (missingScripts.length === 0) {
+    checks.blockly = true;
+    lines.push(
+      `[READY] vendored Blockly: ${BLOCKLY_VERSION} runtime files present (${scriptFiles.length} files)`
+    );
+  } else {
+    lines.push(
+      `[MISSING] vendored Blockly: missing/empty ${missingScripts
+        .map((file) => path.relative(VENDOR_DIR, file))
+        .join(', ')}`
+    );
+  }
+
+  let formVersion = null;
+  let formType = null;
+  try {
+    const components = JSON.parse(
+      fs.readFileSync(path.join(VENDOR_DIR, 'simple_components.json'), 'utf8')
+    );
+    const form = Array.isArray(components)
+      ? components.find((component) => component && component.name === 'Form')
+      : null;
+    if (!Array.isArray(components) || !form || form.version === undefined) {
+      throw new Error('missing Form descriptor/version');
+    }
+    formVersion = String(form.version);
+    formType = form.type || null;
+    checks.simpleComponents = true;
+    lines.push(
+      `[READY] simple_components.json: ${components.length} components (Form $Version ${formVersion})`
+    );
+  } catch (err) {
+    lines.push(`[MISSING] simple_components.json: ${err.message}`);
+  }
+
+  try {
+    const buildInfo = JSON.parse(
+      fs.readFileSync(path.join(VENDOR_DIR, 'simple_components_build_info.json'), 'utf8')
+    );
+    const formEntry = Array.isArray(buildInfo)
+      ? buildInfo.find(
+          (entry) =>
+            entry &&
+            (entry.type === formType ||
+              (typeof entry.type === 'string' && entry.type.endsWith('.Form')))
+        )
+      : null;
+    if (!Array.isArray(buildInfo) || !formEntry) {
+      throw new Error('missing Form entry');
+    }
+    checks.buildInfo = true;
+    lines.push(
+      `[READY] simple_components_build_info.json: ${buildInfo.length} entries (Form present)`
+    );
+  } catch (err) {
+    lines.push(`[MISSING] simple_components_build_info.json: ${err.message}`);
+  }
+
+  try {
+    const source = fs.readFileSync(
+      path.join(VENDOR_DIR, 'src', 'components', 'common', 'YaVersion.java'),
+      'utf8'
+    );
+    const yaVersion = readIntConstant(source, 'YOUNG_ANDROID_VERSION');
+    const formComponentVersion = readIntConstant(source, 'FORM_COMPONENT_VERSION');
+    if (!yaVersion || !formComponentVersion) {
+      throw new Error('missing YOUNG_ANDROID_VERSION or FORM_COMPONENT_VERSION');
+    }
+    if (formVersion && formComponentVersion !== formVersion) {
+      throw new Error(
+        `FORM_COMPONENT_VERSION ${formComponentVersion} does not match simple_components.json Form $Version ${formVersion}`
+      );
+    }
+    checks.yaVersion = true;
+    lines.push(
+      `[READY] YaVersion metadata: YaVersion ${yaVersion}, Form $Version ${formComponentVersion}`
+    );
+  } catch (err) {
+    lines.push(`[MISSING] YaVersion metadata: ${err.message}`);
+  }
+
+  return { lines, checks };
+}
+
+function checkAdb(options, lines) {
+  const env = options.env || process.env;
+  const adbPath = options.adbPath || env.AI2CLI_ADB || 'adb';
+  const version = runSpawn(adbPath, ['version'], { env });
+  if (!version.ok) {
+    const detail = version.error
+      ? version.error.message
+      : firstLine(version.stderr || version.stdout) || 'failed';
+    lines.push(
+      `[MISSING] adb: ${adbPath} unavailable (${detail}); optional for preview --usb/device checks`
+    );
+    return;
+  }
+  lines.push(`[READY] adb: ${firstLine(version.stdout || version.stderr)} (${adbPath})`);
+
+  const devicesResult = runSpawn(adbPath, ['devices'], { env });
+  if (!devicesResult.ok) {
+    const detail = devicesResult.error
+      ? devicesResult.error.message
+      : firstLine(devicesResult.stderr || devicesResult.stdout) || 'failed';
+    lines.push(`[MISSING] adb devices: ${detail}`);
+    return;
+  }
+  const devices = [];
+  const deviceLines = devicesResult.stdout.split(/\r?\n/);
+  for (const raw of deviceLines) {
+    const trimmed = raw.trim();
+    if (!trimmed || /^List of devices attached/i.test(trimmed) || trimmed.startsWith('*')) {
+      continue;
+    }
+    const [serial, state] = trimmed.split(/\s+/);
+    if (serial && state) {
+      devices.push({ serial, state });
+    }
+  }
+  if (devices.length === 0) {
+    lines.push('[READY] adb devices: none connected');
+    return;
+  }
+  lines.push(
+    `[READY] adb devices: ${devices.length} listed (${devices
+      .map((device) => `${device.serial}:${device.state}`)
+      .join(', ')})`
+  );
+  const connected = devices.filter((device) => device.state === 'device');
+  for (const device of connected) {
+    const packageResult = runSpawn(
+      adbPath,
+      ['-s', device.serial, 'shell', 'dumpsys', 'package', COMPANION_PACKAGE],
+      { env }
+    );
+    if (!packageResult.ok) {
+      const detail = packageResult.error
+        ? packageResult.error.message
+        : firstLine(packageResult.stderr || packageResult.stdout) || 'failed';
+      lines.push(
+        `[MISSING] MIT AI2 Companion: unavailable on ${device.serial} (${detail})`
+      );
+      continue;
+    }
+    const versionMatch = packageResult.stdout.match(/versionName=([^\s]+)/);
+    if (versionMatch) {
+      lines.push(
+        `[READY] MIT AI2 Companion: ${versionMatch[1]} on ${device.serial}`
+      );
+    } else {
+      lines.push(
+        `[MISSING] MIT AI2 Companion: not installed on ${device.serial} (${COMPANION_PACKAGE})`
+      );
+    }
+  }
+}
+
+function checkBuildToolchain(options, lines) {
+  const env = options.env || process.env;
+  const javaInfo = detectJava({ env, javaPath: options.javaPath });
+  const javaPath = javaInfo.path;
+  let toolEnv = env;
+  if (path.isAbsolute(javaPath)) {
+    let resolved = javaPath;
+    try {
+      resolved = fs.realpathSync(javaPath);
+    } catch (_) {
+      resolved = javaPath;
+    }
+    const binDir = path.dirname(resolved);
+    toolEnv = {
+      ...env,
+      JAVA_HOME: path.dirname(binDir),
+      PATH: `${binDir}${path.delimiter}${env.PATH || ''}`,
+    };
+  }
+  const java = runSpawn(javaPath, ['-version'], { env: toolEnv });
+  if (java.ok) {
+    lines.push(
+      `[READY] JDK: ${firstLine(java.stderr || java.stdout)} (${javaPath}${
+        javaInfo.source === 'auto' ? ', auto-detected' : ''
+      })`
+    );
+  } else {
+    const detail = java.error
+      ? java.error.message
+      : firstLine(java.stderr || java.stdout) || 'failed';
+    lines.push(
+      `[MISSING] JDK: ${javaPath} unavailable (${detail}); optional for buildserver release builds`
+    );
+  }
+
+  const antInfo = detectAnt({ env, antPath: options.antPath });
+  const antPath = antInfo.path;
+  const ant = runSpawn(antPath, ['-version'], { env: toolEnv });
+  if (ant.ok) {
+    lines.push(
+      `[READY] Ant: ${firstLine(ant.stdout || ant.stderr)} (${antPath}${
+        antInfo.source === 'auto' ? ', auto-detected' : ''
+      })`
+    );
+  } else {
+    const detail = ant.error
+      ? ant.error.message
+      : firstLine(ant.stderr || ant.stdout) || 'failed';
+    lines.push(
+      `[MISSING] Ant: ${antPath} unavailable (${detail}); required only to provision the buildserver`
+    );
+  }
+
+  const toolchainDir = path.resolve(
+    options.toolchainDir ||
+      env.AI2CLI_TOOLCHAIN ||
+      path.join(REPO_ROOT, '.toolchain', 'buildserver')
+  );
+  const mainJar = path.join(toolchainDir, 'run', 'lib', 'BuildServer.jar');
+  let jarOk = false;
+  try {
+    const stat = fs.statSync(mainJar);
+    jarOk = stat.isFile() && stat.size > 0;
+  } catch (_) {
+    jarOk = false;
+  }
+  if (jarOk) {
+    lines.push(`[READY] buildserver toolchain: ${toolchainDir}`);
+  } else {
+    lines.push(
+      `[MISSING] buildserver toolchain: ${toolchainDir} (missing run/lib/BuildServer.jar); ` +
+        'run "bash scripts/provision-buildserver.sh" for release builds'
+    );
+  }
+}
+
+/**
+ * Read-only environment diagnostic. Core Node/vendor checks determine `ok`;
+ * optional adb/JDK/Ant/buildserver issues are reported but do not fail it.
+ */
+function runDoctor(options = {}) {
+  const lines = ['ai2cli doctor'];
+  const nodeVersion = options.nodeVersion || process.version;
+  const nodeMajor = Number(String(nodeVersion).replace(/^v/, '').split('.')[0]);
+  const nodeOk = Number.isInteger(nodeMajor) && nodeMajor >= 18;
+  lines.push(
+    `[${nodeOk ? 'READY' : 'MISSING'}] Node.js: ${nodeVersion}` +
+      (nodeOk ? '' : ' (requires Node.js 18+)')
+  );
+
+  const vendor = checkVendorIntegrity();
+  lines.push(...vendor.lines);
+  const coreOk = nodeOk && Object.values(vendor.checks).every(Boolean);
+
+  checkAdb(options, lines);
+  checkBuildToolchain(options, lines);
+  lines.push(
+    coreOk
+      ? 'Result: OK (core Node/vendor checks passed)'
+      : 'Result: FAILED (core Node/vendor checks failed)'
+  );
+  return {
+    ok: coreOk,
+    lines,
+    checks: { node: nodeOk, ...vendor.checks },
+  };
+}
+
+module.exports = {
+  inspectTarget,
+  readTopLevelBlocks,
+  summarizeBlock,
+  runDoctor,
+};

@@ -1,0 +1,34 @@
+{
+  "name": "ai2cli",
+  "version": "0.1.0",
+  "description": "Headless local-file App Inventor CLI (scaffolding, inspection, diagnostics, YAIL generation, preview, release build)",
+  "private": true,
+  "license": "Apache-2.0",
+  "bin": {
+    "ai2cli": "./bin/ai2cli.js"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "files": [
+    "bin/",
+    "src/",
+    "vendor/",
+    "scripts/",
+    "docs/",
+    "README.md",
+    "SKILL.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md"
+  ],
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "generate": "node bin/ai2cli.js generate-yail",
+    "preview": "node bin/ai2cli.js preview"
+  },
+  "dependencies": {
+    "jsdom": "^26.0.0",
+    "linkedom": "^0.18.15",
+    "playwright-core": "^1.49.0"
+  }
+}

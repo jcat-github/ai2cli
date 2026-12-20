@@ -1,0 +1,615 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+const { parseScm } = require('./scm');
+const { generateYail } = require('./generate');
+const { lintScreen, formatIssue } = require('./lint');
+const { readJavaProperties } = require('./properties');
+const { VENDOR_DIR } = require('./upstream');
+
+const QUALIFIED_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
+const URL_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
+
+let cachedAssetProps = null;
+
+function toPosix(value) {
+  return value.split(path.sep).join('/');
+}
+
+function isEscaping(root, candidate) {
+  const rel = path.relative(root, candidate);
+  return rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel);
+}
+
+function displayPath(root, file) {
+  const rel = path.relative(root, file);
+  if (!rel) {
+    return path.basename(file);
+  }
+  if (isEscaping(root, file)) {
+    return file;
+  }
+  return toPosix(rel);
+}
+
+function findPropertiesInDir(dir) {
+  for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
+    const candidate = path.join(dir, rel);
+    try {
+      if (fs.statSync(candidate).isFile()) {
+        return candidate;
+      }
+    } catch (_) {
+      // Try the next candidate.
+    }
+  }
+  return null;
+}
+
+function findPropertiesUpward(startDir) {
+  let dir = path.resolve(startDir);
+  for (let i = 0; i < 12; i++) {
+    const found = findPropertiesInDir(dir);
+    if (found) {
+      return found;
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return null;
+}
+
+function getAssetPropertiesByType() {
+  if (!cachedAssetProps) {
+    const file = path.join(VENDOR_DIR, 'simple_components.json');
+    const descriptors = JSON.parse(fs.readFileSync(file, 'utf8'));
+    cachedAssetProps = new Map();
+    for (const descriptor of descriptors) {
+      if (!descriptor || typeof descriptor.name !== 'string') {
+        continue;
+      }
+      const names = new Set();
+      for (const property of descriptor.properties || []) {
+        if (property && property.editorType === 'asset' && typeof property.name === 'string') {
+          names.add(property.name);
+        }
+      }
+      for (const property of descriptor.blockProperties || []) {
+        if (
+          property &&
+          property.helper &&
+          property.helper.type === 'ASSET' &&
+          typeof property.name === 'string'
+        ) {
+          names.add(property.name);
+        }
+      }
+      if (names.size > 0) {
+        cachedAssetProps.set(descriptor.name, names);
+      }
+    }
+  }
+  return cachedAssetProps;
+}
+
+function eachComponent(component, visit) {
+  if (!component || typeof component !== 'object') {
+    return;
+  }
+  visit(component);
+  if (Array.isArray(component.$Components)) {
+    for (const child of component.$Components) {
+      eachComponent(child, visit);
+    }
+  }
+}
+
+function collectAssetReferences(parsed, screenName) {
+  const propsByType = getAssetPropertiesByType();
+  const references = [];
+  eachComponent(parsed.formObject.Properties, (component) => {
+    const assetProps = propsByType.get(component.$Type);
+    if (!assetProps) {
+      return;
+    }
+    for (const propertyName of assetProps) {
+      const value = component[propertyName];
+      if (typeof value !== 'string') {
+        continue;
+      }
+      const trimmed = value.trim();
+      if (!trimmed || URL_RE.test(trimmed)) {
+        continue;
+      }
+      references.push({
+        screen: screenName,
+        component: component.$Name,
+        type: component.$Type,
+        property: propertyName,
+        value: trimmed,
+      });
+    }
+  });
+  return references;
+}
+
+function analyzeProjectProperties(propertiesPath, projectRoot) {
+  const errors = [];
+  const warnings = [];
+  const properties = readJavaProperties(propertiesPath);
+  const propertiesDir = path.dirname(propertiesPath);
+  const propsLabel = displayPath(projectRoot, propertiesPath);
+
+  const main = properties.main;
+  let packagePrefix = null;
+  let mainScreenName = null;
+  if (!main) {
+    errors.push(`${propsLabel}: missing required "main" property`);
+  } else if (!QUALIFIED_NAME_RE.test(main)) {
+    errors.push(
+      `${propsLabel}: "main" must be a qualified form name like com.example.app.Screen1 (found "${main}")`
+    );
+  } else {
+    const lastDot = main.lastIndexOf('.');
+    packagePrefix = main.slice(0, lastDot);
+    mainScreenName = main.slice(lastDot + 1);
+  }
+  if (!properties.name) {
+    errors.push(`${propsLabel}: missing required "name" property`);
+  }
+
+  const standardLayout =
+    path.basename(propertiesDir) === 'youngandroidproject' &&
+    path.basename(propertiesPath) === 'project.properties';
+  const defaultSource = standardLayout ? '../src' : 'src';
+  const defaultAssets = standardLayout ? '../assets' : 'assets';
+
+  let sourceDir = path.resolve(propertiesDir, properties.source || defaultSource);
+  let sourceSafe = false;
+  if (isEscaping(projectRoot, sourceDir) || path.relative(projectRoot, sourceDir) === '') {
+    errors.push(
+      `${propsLabel}: "source" path escapes project root (${properties.source || defaultSource})`
+    );
+  } else if (!fs.existsSync(sourceDir)) {
+    errors.push(`${propsLabel}: source directory not found (${displayPath(projectRoot, sourceDir)})`);
+  } else {
+    const sourceStat = fs.lstatSync(sourceDir);
+    if (sourceStat.isSymbolicLink()) {
+      errors.push(`${propsLabel}: source directory must not be a symlink`);
+    } else if (!sourceStat.isDirectory()) {
+      errors.push(
+        `${propsLabel}: source path is not a directory (${displayPath(projectRoot, sourceDir)})`
+      );
+    } else {
+      sourceSafe = true;
+    }
+  }
+
+  let assetsDir = path.resolve(propertiesDir, properties.assets || defaultAssets);
+  let assetsSafe = false;
+  if (isEscaping(projectRoot, assetsDir) || path.relative(projectRoot, assetsDir) === '') {
+    errors.push(
+      `${propsLabel}: "assets" path escapes project root (${properties.assets || defaultAssets})`
+    );
+  } else {
+    assetsSafe = true;
+    try {
+      const assetsStat = fs.lstatSync(assetsDir);
+      if (assetsStat.isSymbolicLink()) {
+        assetsSafe = false;
+        errors.push(`${propsLabel}: assets directory must not be a symlink`);
+      } else if (!assetsStat.isDirectory()) {
+        assetsSafe = false;
+        errors.push(
+          `${propsLabel}: assets path is not a directory (${displayPath(projectRoot, assetsDir)})`
+        );
+      }
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        assetsSafe = false;
+        errors.push(`${propsLabel}: cannot inspect assets directory (${err.message})`);
+      }
+      // A missing assets directory is allowed when no assets are referenced.
+    }
+  }
+
+  return {
+    properties,
+    propertiesPath,
+    propertiesDir,
+    projectRoot,
+    standardLayout,
+    main,
+    packagePrefix,
+    mainScreenName,
+    sourceDir,
+    sourceSafe,
+    assetsDir,
+    assetsSafe,
+    errors,
+    warnings,
+  };
+}
+
+// Walk regular files under rootDir, rejecting symlinks and special files.
+function walkRegularFiles(rootDir, projectRoot) {
+  const files = [];
+  const errors = [];
+
+  function walk(dir) {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (err) {
+      errors.push(`${projectRoot ? displayPath(projectRoot, dir) : dir}: cannot read directory (${err.message})`);
+      return;
+    }
+    entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      const shown = projectRoot ? displayPath(projectRoot, full) : full;
+      let stat;
+      try {
+        stat = fs.lstatSync(full);
+      } catch (err) {
+        errors.push(`${shown}: cannot stat entry (${err.message})`);
+        continue;
+      }
+      if (stat.isSymbolicLink()) {
+        errors.push(`${shown}: symlinks are not allowed`);
+        continue;
+      }
+      if (stat.isDirectory()) {
+        walk(full);
+      } else if (stat.isFile()) {
+        files.push({
+          path: full,
+          relativeToRoot: projectRoot ? toPosix(path.relative(projectRoot, full)) : null,
+          size: stat.size,
+        });
+      } else {
+        errors.push(`${shown}: unsupported non-regular file`);
+      }
+    }
+  }
+  walk(rootDir);
+  return { files, errors };
+}
+
+function resolveProjectRoot(propertiesPath) {
+  const propertiesDir = path.dirname(propertiesPath);
+  if (
+    path.basename(propertiesDir) === 'youngandroidproject' &&
+    path.basename(propertiesPath) === 'project.properties'
+  ) {
+    return path.dirname(propertiesDir);
+  }
+  return propertiesDir;
+}
+
+/**
+ * Validate a project directory or a single .scm screen.
+ *
+ * Dry-run YAIL generation is performed for every validated screen with no
+ * outPath, so validation never writes files to disk.
+ */
+async function validateProject(options = {}) {
+  const targetArg = options.target || options.projectDir || options.scmPath;
+  if (!targetArg) {
+    throw new Error('Missing validation target: provide a project directory or .scm file');
+  }
+  const target = path.resolve(targetArg);
+  if (!fs.existsSync(target)) {
+    throw new Error(`Target not found: ${targetArg}`);
+  }
+  const targetStat = fs.statSync(target);
+  let scope;
+  let propertiesPath = null;
+  let targetScmPath = null;
+  if (targetStat.isDirectory()) {
+    scope = 'project';
+    propertiesPath = findPropertiesInDir(target);
+    if (!propertiesPath) {
+      throw new Error(`project.properties not found in ${targetArg}`);
+    }
+  } else if (targetStat.isFile() && /\.scm$/i.test(target)) {
+    scope = 'screen';
+    targetScmPath = target;
+    propertiesPath = findPropertiesUpward(path.dirname(target));
+  } else {
+    throw new Error(`Expected a project directory or .scm file: ${targetArg}`);
+  }
+
+  const errors = [];
+  const warnings = [];
+  const runtime = options.runtime || 'auto';
+  const verbose = Boolean(options.verbose);
+
+  let propsInfo = null;
+  const projectRoot = propertiesPath
+    ? resolveProjectRoot(propertiesPath)
+    : scope === 'screen'
+      ? path.dirname(targetScmPath)
+      : target;
+  if (propertiesPath) {
+    propsInfo = analyzeProjectProperties(propertiesPath, projectRoot);
+    errors.push(...propsInfo.errors);
+    warnings.push(...propsInfo.warnings);
+  }
+
+  let assetsDir = null;
+  if (propsInfo && propsInfo.assetsSafe) {
+    assetsDir = propsInfo.assetsDir;
+  } else if (!propsInfo) {
+    assetsDir = path.join(projectRoot, 'assets');
+  }
+
+  const screenEntries = [];
+  const allScmRelatives = new Set();
+  const allBkyRelatives = [];
+
+  if (scope === 'project') {
+    if (propsInfo && propsInfo.sourceSafe) {
+      const walk = walkRegularFiles(propsInfo.sourceDir, projectRoot);
+      errors.push(...walk.errors);
+      for (const file of walk.files) {
+        if (/\.scm$/i.test(file.path)) {
+          const name = path.basename(file.path, path.extname(file.path));
+          screenEntries.push({
+            scmPath: file.path,
+            rel: file.relativeToRoot,
+            name,
+          });
+          allScmRelatives.add(file.relativeToRoot);
+        } else if (/\.bky$/i.test(file.path)) {
+          allBkyRelatives.push(file.relativeToRoot);
+        }
+      }
+    }
+    if (propsInfo && propsInfo.sourceSafe && screenEntries.length === 0) {
+      errors.push(`No .scm screen files found under ${displayPath(projectRoot, propsInfo.sourceDir)}`);
+    }
+    for (const bkyRel of allBkyRelatives) {
+      const scmRel = bkyRel.replace(/\.bky$/i, '.scm');
+      if (!allScmRelatives.has(scmRel)) {
+        warnings.push(`${bkyRel}: orphan .bky file without a matching .scm screen`);
+      }
+    }
+  } else {
+    screenEntries.push({
+      scmPath: targetScmPath,
+      rel: displayPath(projectRoot, targetScmPath),
+      name: path.basename(targetScmPath, path.extname(targetScmPath)),
+    });
+    allScmRelatives.add(displayPath(projectRoot, targetScmPath));
+  }
+
+  const screens = [];
+  const assetReferences = [];
+  const lintWarnings = [];
+
+  for (const entry of screenEntries) {
+    const bkyPath = entry.scmPath.replace(/\.scm$/i, '.bky');
+    const bkyRel = displayPath(projectRoot, bkyPath);
+    let bkyStat = null;
+    try {
+      bkyStat = fs.lstatSync(bkyPath);
+    } catch (_) {
+      // Handled below.
+    }
+    if (!bkyStat) {
+      errors.push(`${entry.rel}: matching blocks file not found (${bkyRel})`);
+      continue;
+    }
+    if (bkyStat.isSymbolicLink()) {
+      errors.push(`${bkyRel}: symlinks are not allowed`);
+      continue;
+    }
+    if (!bkyStat.isFile()) {
+      errors.push(`${bkyRel}: blocks path is not a regular file`);
+      continue;
+    }
+
+    let parsed;
+    try {
+      parsed = parseScm(fs.readFileSync(entry.scmPath, 'utf8'));
+    } catch (err) {
+      errors.push(`${entry.rel}: ${err.message}`);
+      continue;
+    }
+
+    const formObject = parsed.formObject;
+    if (formObject.YaVersion === undefined || formObject.YaVersion === null || String(formObject.YaVersion).trim() === '') {
+      errors.push(`${entry.rel}: missing required YaVersion field`);
+    }
+    const formProps = formObject.Properties;
+    if (formProps.$Version === undefined || formProps.$Version === null || String(formProps.$Version).trim() === '') {
+      errors.push(`${entry.rel}: missing required Properties.$Version field`);
+    }
+    if (formProps.Uuid === undefined || formProps.Uuid === null || String(formProps.Uuid).trim() === '') {
+      errors.push(`${entry.rel}: missing required Properties.Uuid field`);
+    }
+    if (parsed.formName !== entry.name) {
+      errors.push(
+        `${entry.rel}: form name "${parsed.formName}" does not match filename screen name "${entry.name}"`
+      );
+    }
+
+    let bkyXml;
+    try {
+      bkyXml = fs.readFileSync(bkyPath, 'utf8');
+    } catch (err) {
+      errors.push(`${bkyRel}: cannot read blocks file (${err.message})`);
+      continue;
+    }
+    try {
+      const issues = lintScreen({
+        parsed,
+        bkyXml,
+        relScm: entry.rel,
+        relBky: bkyRel,
+        screen: entry.name,
+      });
+      for (const issue of issues) {
+        lintWarnings.push(issue);
+        warnings.push(formatIssue(issue));
+      }
+    } catch (_) {
+      // Malformed .bky XML is reported by the YAIL dry-run below.
+    }
+
+    assetReferences.push(...collectAssetReferences(parsed, entry.name));
+
+    let packageName;
+    if (options.packageName) {
+      packageName = options.packageName;
+    } else if (propsInfo && propsInfo.packagePrefix) {
+      packageName = `${propsInfo.packagePrefix}.${entry.name}`;
+    }
+    if (!packageName) {
+      errors.push(
+        `${entry.rel}: package name is required (provide project.properties main=... or --package)`
+      );
+      continue;
+    }
+
+    try {
+      const generated = await generateYail({
+        scmPath: entry.scmPath,
+        bkyPath,
+        packageName,
+        forRepl: false,
+        runtime,
+        verbose,
+      });
+      screens.push({
+        name: entry.name,
+        scmPath: entry.scmPath,
+        bkyPath,
+        relScm: entry.rel,
+        relBky: bkyRel,
+        formName: parsed.formName,
+        packageName,
+        components: parsed.components,
+        blockCount: generated.blockCount,
+        topLevelBlockCount: generated.topLevelBlockCount,
+        hasEvents: generated.hasEvents,
+        runtime: generated.runtime,
+        fallbackReason: generated.fallbackReason,
+        yail: generated.code,
+      });
+    } catch (err) {
+      errors.push(`${entry.rel}: YAIL dry-run failed: ${err.message}`);
+    }
+  }
+
+  if (
+    scope === 'project' &&
+    propsInfo &&
+    propsInfo.mainScreenName &&
+    propsInfo.sourceSafe
+  ) {
+    const mainRelExists = screenEntries.some((entry) => entry.name === propsInfo.mainScreenName);
+    if (!mainRelExists) {
+      errors.push(
+        `${displayPath(projectRoot, propsInfo.propertiesPath)}: main screen "${propsInfo.mainScreenName}" has no matching .scm under source`
+      );
+    }
+  }
+
+  const assets = [];
+  if (assetsDir) {
+    let assetsStat = null;
+    try {
+      assetsStat = fs.lstatSync(assetsDir);
+    } catch (err) {
+      if (err.code !== 'ENOENT') {
+        errors.push(`assets: cannot inspect directory (${err.message})`);
+      }
+    }
+    if (assetsStat) {
+      if (assetsStat.isSymbolicLink()) {
+        errors.push('assets: directory must not be a symlink');
+      } else if (!assetsStat.isDirectory()) {
+        errors.push('assets: path is not a directory');
+      } else {
+        const walk = walkRegularFiles(assetsDir, projectRoot);
+        errors.push(...walk.errors);
+        for (const file of walk.files) {
+          assets.push({ name: toPosix(path.relative(assetsDir, file.path)), size: file.size });
+        }
+      }
+    }
+  }
+
+  for (const reference of assetReferences) {
+    let reason = null;
+    if (!assetsDir) {
+      reason = 'assets directory is unavailable';
+    } else if (
+      reference.value.includes('\0') ||
+      reference.value.includes('\\') ||
+      reference.value.startsWith('/') ||
+      /^[A-Za-z]:/.test(reference.value)
+    ) {
+      reason = 'asset reference is not a safe relative path';
+    } else {
+      const segments = reference.value.split('/');
+      if (segments.some((segment) => segment === '' || segment === '.' || segment === '..')) {
+        reason = 'asset reference is not a safe relative path';
+      } else {
+        const resolved = path.resolve(assetsDir, reference.value);
+        if (isEscaping(assetsDir, resolved) || path.relative(assetsDir, resolved) === '') {
+          reason = 'asset reference escapes assets directory';
+        } else {
+          try {
+            const stat = fs.lstatSync(resolved);
+            if (stat.isSymbolicLink()) {
+              reason = 'asset reference is a symlink';
+            } else if (!stat.isFile()) {
+              reason = 'asset reference is not a regular file';
+            }
+          } catch (_) {
+            reason = 'file not found';
+          }
+        }
+      }
+    }
+    const exists = reason === null;
+    if (!exists) {
+      errors.push(
+        `${reference.screen}: referenced asset ${JSON.stringify(reference.value)} is invalid ` +
+          `(${reference.type} ${reference.component}.${reference.property}): ${reason}`
+      );
+    }
+    reference.exists = exists;
+  }
+
+  return {
+    ok: errors.length === 0 && (!options.strict || warnings.length === 0),
+    strict: Boolean(options.strict),
+    scope,
+    target,
+    projectRoot,
+    propertiesPath,
+    properties: propsInfo ? propsInfo.properties : null,
+    standardLayout: propsInfo ? propsInfo.standardLayout : false,
+    main: propsInfo ? propsInfo.main : null,
+    packagePrefix: propsInfo ? propsInfo.packagePrefix : null,
+    mainScreenName: propsInfo ? propsInfo.mainScreenName : null,
+    sourceDir: propsInfo ? propsInfo.sourceDir : null,
+    assetsDir,
+    assets,
+    assetReferences,
+    screens,
+    errors,
+    warnings,
+    lintWarnings,
+  };
+}
+
+module.exports = { validateProject };
