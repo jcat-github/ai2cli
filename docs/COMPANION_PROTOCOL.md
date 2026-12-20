@@ -1,6 +1,6 @@
-# MIT AI2 Companion REPL Protocol (Pinned Upstream Spike)
+# MIT AI2 Companion REPL Protocol
 
-Status: protocol reference for the Phase 2 `ai2cli preview` bridge. Everything below was
+Status: protocol reference for the `ai2cli preview` bridge. Everything below was
 inspected in the pinned `mit-cml/appinventor-sources` commit
 `7109052d8fd0dac78c54d3bf711e00d787ea04ce` (see `vendor/UPSTREAM.md`). No MIT Companion APK or
 branding is vendored or redistributed by this repository; the user installs MIT AI2 Companion
@@ -140,7 +140,7 @@ then returns `{ "status": "OK", "values": [ ... ] }` and clears the queue. The e
 #### `GET /_extensions?extensions=<JSON array>`
 
 Loads external components on the phone (`form.loadComponents`), returning plain text `OK` or a
-FAIL JSON object. Not used by the minimal bridge (Phase 1 does not hydrate external components).
+FAIL JSON object. Not used by the minimal bridge (the bridge does not hydrate external components).
 
 #### `PUT /?filename=<relative path>` (any URI path; query `filename`)
 
@@ -225,7 +225,7 @@ lines, `(init-runtime)` and blocks.
 Requirements observed in the pinned sources:
 
 - The `(require <com.google.youngandroid.runtime>)` is injected by AppInvHTTPD's wrapper; the
-  REPL body itself does not contain it (Phase 1's `--repl` validation must not require it).
+  REPL body itself does not contain it (the `--repl` validation must not require it).
 - **Macro preamble**: on the first code push of a session the editor prepends
   `PROTECT_ENUM_ANDROID` (used by dropdown/enum blocks):
 
@@ -280,7 +280,7 @@ Requirements observed in the pinned sources:
   and requires `fqcn: true` for the fully-qualified component names it emits, warning otherwise.
 - Project `.scm` files carry a top-level `YaVersion` (e.g. `"76"`) and per-component `$Version`;
   block upgrades are applied in-memory by the upstream `Blockly.Versioning.upgrade` while blocks
-  load (Phase 1 harness). The bridge does not rewrite `.scm` versions and does not call a
+  load (the headless Blockly harness). The bridge does not rewrite `.scm` versions and does not call a
   buildserver. Block enum syntax depends on
   `com.google.appinventor.components.common.YaVersion:BLOCKS_LANGUAGE_VERSION` (34 in the
   `protect-enum` macro), which the Companion runtime supplies.

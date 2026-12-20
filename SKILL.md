@@ -306,7 +306,7 @@ node bin/ai2cli.js import <file.aia> --out <new-project-dir>
   #|
   $JSON
   {
-    "YaVersion": "232",
+    "YaVersion": "240",
     "Source": "Form",
     "Properties": {
       "$Name": "Screen1",
@@ -346,7 +346,7 @@ node bin/ai2cli.js import <file.aia> --out <new-project-dir>
   ```
 
   Older vendored fixtures may use `xmlns="http://www.w3.org/1999/xhtml"` or bare `<xml>`. The
-  actual Blockly namespace is **`https://developers.google.com/blockly/xml`**. Phase 5 scaffolding
+  actual Blockly namespace is **`https://developers.google.com/blockly/xml`**. `ai2cli init` scaffolding
   emits an empty workspace as `<xml xmlns="https://google.com"></xml>`; that namespace is
   tolerated by validation/YAIL generation but is not the Blockly namespace—use the current
   namespace when authoring real blocks.

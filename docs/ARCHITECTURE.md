@@ -1,8 +1,16 @@
-# ai2cli — headless local-file App Inventor CLI (YAIL generation PoC)
+# Architecture — Headless YAIL Generation Pipeline
 
-`ai2cli` generates App Inventor YAIL from local `.scm` + `.bky` files without a browser,
-App Inventor web server, Google login, or Android Companion. This repository implements the
-Phase 1 slice from `LOCAL_FILE_PIPELINE.md`: **(Screen1.scm + Screen1.bky) → Screen1.yail**.
+`ai2cli` generates App Inventor YAIL from local `.scm` + `.bky` files without a browser, the
+hosted App Inventor editor/server, Google login, or an Android Companion. The same headless
+pipeline also powers `validate` (schema/binding checks and dry-run YAIL), `lint` (fast static
+semantic checks), `export` (fresh app-mode YAIL in a deterministic `.aia`), and `preview` (REPL
+YAIL pushed to a Companion).
+
+For a single screen the core transformation is:
+
+```text
+(Screen1.scm + Screen1.bky) → validation/preflight → YAIL
+```
 
 ## Quick start
 
@@ -48,6 +56,7 @@ forwards engine logs.
 | 3. Component schema hydration | `src/scm.js`: strips `#|\n$JSON\n` / `\n|#`, parses JSON, validates form metadata; `harness.hydrateComponents` registers every `$Components` instance in `Blockly.ComponentDatabase` |
 | 4. Block workspace reconstruction | `src/harness.js`: fast raw-XML mutation preflight and `.bky` validation, runs upstream `Blockly.Versioning.upgrade` (which upgrades component/language versions and calls `Blockly.Xml.domToWorkspace`), then verifies component/event/method/property bindings and component instances |
 | 5. YAIL emission | `AI.Yail.getFormYail(formJson, packageName, forRepl, workspace)`; `src/generate.js` validates expected declarations and atomically writes `<Screen>.yail` |
+| 6. Consumers | `validate` / `lint`, `export --aia`, `preview` (Companion bridge + live reload), and release `build` (via the pinned upstream Java buildserver) |
 
 ## Verification
 
@@ -58,17 +67,25 @@ npm test
 AI2CLI_CHROME=/path/to/chrome npm test
 ```
 
-The test suite covers `.scm` wrapper edge cases, the CLI, unresolved component/mutation
-rejection, and every vendored upstream fixture (15 fixture projects including events, procedures,
-component properties, and the empty-blocks case). Fixtures are copied from the pinned upstream
-`appinventor/blocklyeditor/tests/.../data` directory; see `test/fixtures/upstream/`.
+The test suite covers `.scm` wrapper edge cases, `.bky` mutation/binding validation, the semantic
+linter rules, CLI behavior, scaffolding/inspection/diagnostics, archive import/export, preview
+bridge behavior, and all vendored upstream fixtures (15 fixture projects including events,
+procedures, component properties, and the empty-blocks case). Fixtures are copied from the pinned
+upstream `appinventor/blocklyeditor/tests/.../data` directory; see `test/fixtures/upstream/`.
 
-## What is not implemented (Phase 1 boundary)
+## Current boundaries and limits
 
-- No `.aia` packaging, `.yail` compilation, buildserver/APK/AAB, signing, emulator, or ADB.
 - `.scm` is read-only input; component version *upgrades* are applied through upstream
   `versioning.js` while loading blocks, but the `.scm` file itself is not rewritten.
-- Only built-in component metadata from the pinned upstream `simple_components.json` is
-  available; AIA external components (`assets/external_comps/...`) are not hydrated.
-- The optional Chromium fallback requires a locally available Chrome/Chromium binary; linkedom is
-  the default and needs no browser.
+- External components/extensions (`assets/external_comps/...`) are preserved by `.aia`
+  export/import but are not hydrated or semantically validated; `.aix` extension hydration is not
+  implemented.
+- Desktop generation uses linkedom by default with jsdom and optional headless Chromium
+  fallbacks; there is no live browser preview runtime.
+- `preview` supports USB direct mode and legacy rendezvous/LAN mode; Companion WebRTC mode is not
+  implemented.
+- Release `build` is offline after one-time provisioning and supports `--apk` / `--aab`,
+  `--dex-cache`, `--keystore`, `--toolchain`, and `--user-name`; upstream flags such as
+  `--enable-r8` or `--isForCompanion` are not exposed.
+- Build/install verification on emulators/devices remains a separate ADB step; `ai2cli` does not
+  wrap device UI automation.

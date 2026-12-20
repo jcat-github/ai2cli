@@ -445,8 +445,8 @@ Current limits:
   and verified templates for authors and AI agents.
 - [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) — pinned Companion/REPL protocol and
   bridge details.
-- [`docs/PHASE1_README.md`](docs/PHASE1_README.md) — headless YAIL generation notes and runtime
-  details.
+- [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — headless YAIL generation pipeline, runtime
+  details, and current boundaries.
 - [`SKILL.md`](SKILL.md) — reusable agent workflow for local-file App Inventor work.
 - [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — upstream App Inventor and Android tool
   notices.

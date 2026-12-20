@@ -23,7 +23,7 @@ mutation conventions come from the vendored upstream fixtures under
    node bin/ai2cli.js describe TextBox
    ```
 
-3. Create or extend a project with the Phase 5 scaffolding commands, or write
+3. Create or extend a project with the scaffolding commands, or write
    `Screen1.scm`/`Screen1.bky` directly:
 
    ```sh
@@ -202,7 +202,7 @@ Use the current Blockly XML namespace at the root:
 The vendored fixtures also include older files using
 `xmlns="http://www.w3.org/1999/xhtml"` and bare `<xml>`. The Blockly namespace above is the
 current format and is accepted by the pinned loader. `https://google.com` is not the Blockly XML
-namespace; Phase 5 scaffolding emits an empty workspace as
+namespace; `ai2cli init` scaffolding emits an empty workspace as
 `<xml xmlns="https://google.com"></xml>` (tolerated by validation/YAIL generation), so replace it
 with the current Blockly namespace when adding real blocks.
 
