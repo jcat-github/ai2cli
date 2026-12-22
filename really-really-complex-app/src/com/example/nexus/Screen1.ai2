@@ -1,0 +1,359 @@
+// Nexus - Screen 1: Command Center dashboard.
+import "lib/core.ai2"
+
+screen Screen1(
+  Title: "Nexus",
+  AppName: "Really Really Complex",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FF38BDF8",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalScrollArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    spacer(18)
+    VerticalArrangement(
+      Name: "Content",
+      Width: -1092,
+      Height: -1,
+      AlignHorizontal: 1,
+      BackgroundColor: "#FF0B1220"
+    ) {
+      HorizontalArrangement(
+        Name: "BrandRow",
+        Width: -2,
+        Height: -1,
+        AlignVertical: 2,
+        AlignHorizontal: 1
+      ) {
+        Image(
+          Name: "BrandLogo",
+          Picture: "logo.png",
+          AlternateText: "Nexus orbit logo",
+          Width: 54,
+          Height: 54,
+          ScalePictureToFit: true
+        )
+        Label(
+          Name: "BrandGap",
+          Text: "",
+          Width: 12,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        VerticalArrangement(
+          Name: "BrandText",
+          Width: -1,
+          Height: -1,
+          AlignHorizontal: 1
+        ) {
+          Label(
+            Name: "BrandTitle",
+            Text: "NEXUS",
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FF38BDF8"
+          )
+          Label(
+            Name: "BrandSub",
+            Text: "COMMAND CENTER",
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+        }
+      }
+      spacer(12)
+      Label(
+        Name: "GreetingLabel",
+        Text: "Welcome back.",
+        Width: -2,
+        FontSize: 20,
+        FontBold: true,
+        TextColor: "#FFF8FAFC"
+      )
+      Label(
+        Name: "DateLabel",
+        Text: "",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(16)
+      VerticalArrangement(
+        Name: "MomentumCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "MomentumKicker",
+          Text: "TODAY'S MOMENTUM",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "MomentumLabel",
+          Text: "0%",
+          Width: -2,
+          FontSize: 56,
+          FontBold: true,
+          TextColor: "#FF38BDF8"
+        )
+        Label(
+          Name: "MomentumCaption",
+          Text: "Daily focus + completed tasks, scored out of 100",
+          Width: -2,
+          FontSize: 12,
+          TextColor: "#FF64748B"
+        )
+        spacer(10)
+        LinearProgress(
+          Name: "MomentumBar",
+          Indeterminate: false,
+          Maximum: 100,
+          Minimum: 0,
+          ProgressColor: "#FF38BDF8",
+          IndeterminateColor: "#FF162338"
+        )
+        spacer(16)
+        HorizontalArrangement(
+          Name: "StatsRow",
+          Width: -2,
+          Height: -1,
+          AlignHorizontal: 3,
+          AlignVertical: 2
+        ) {
+          VerticalArrangement(
+            Name: "FocusStatCard",
+            Width: -1029,
+            Height: -1,
+            AlignHorizontal: 1
+          ) {
+            Label(
+              Name: "FocusStatValue",
+              Text: "0m",
+              Width: -2,
+              FontSize: 24,
+              FontBold: true,
+              TextColor: "#FFF8FAFC"
+            )
+            Label(
+              Name: "FocusStatLabel",
+              Text: "FOCUS",
+              Width: -2,
+              FontSize: 10,
+              TextColor: "#FF64748B"
+            )
+          }
+          Label(
+            Name: "StatsGap1",
+            Text: "",
+            Width: 8,
+            Height: 1,
+            FontSize: 1,
+            HasMargins: false,
+            BackgroundColor: "#00000000"
+          )
+          VerticalArrangement(
+            Name: "TaskStatCard",
+            Width: -1029,
+            Height: -1,
+            AlignHorizontal: 1
+          ) {
+            Label(
+              Name: "TaskStatValue",
+              Text: "0",
+              Width: -2,
+              FontSize: 24,
+              FontBold: true,
+              TextColor: "#FF34D399"
+            )
+            Label(
+              Name: "TaskStatLabel",
+              Text: "DONE TODAY",
+              Width: -2,
+              FontSize: 10,
+              TextColor: "#FF64748B"
+            )
+          }
+          Label(
+            Name: "StatsGap2",
+            Text: "",
+            Width: 8,
+            Height: 1,
+            FontSize: 1,
+            HasMargins: false,
+            BackgroundColor: "#00000000"
+          )
+          VerticalArrangement(
+            Name: "SessionStatCard",
+            Width: -1029,
+            Height: -1,
+            AlignHorizontal: 1
+          ) {
+            Label(
+              Name: "SessionStatValue",
+              Text: "0",
+              Width: -2,
+              FontSize: 24,
+              FontBold: true,
+              TextColor: "#FFA78BFA"
+            )
+            Label(
+              Name: "SessionStatLabel",
+              Text: "SESSIONS",
+              Width: -2,
+              FontSize: 10,
+              TextColor: "#FF64748B"
+            )
+          }
+        }
+        spacer(14)
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "InsightCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(12)
+        Label(
+          Name: "InsightKicker",
+          Text: "COACH",
+          Width: -2,
+          FontSize: 10,
+          FontBold: true,
+          TextColor: "#FF34D399"
+        )
+        spacer(4)
+        Label(
+          Name: "InsightLabel",
+          Text: "Start small and keep moving.",
+          Width: -2,
+          FontSize: 14,
+          TextColor: "#FFE2E8F0"
+        )
+        spacer(12)
+      }
+      spacer(14)
+      Label(
+        Name: "ActionsTitle",
+        Text: "QUICK ACTIONS",
+        Width: -2,
+        FontSize: 11,
+        FontBold: true,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(8)
+      HorizontalArrangement(
+        Name: "ActionRow1",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        Button(
+          Name: "TasksButton",
+          Text: "Tasks",
+          Width: -1044,
+          Height: 72,
+          FontSize: 16,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FF38BDF8",
+          Shape: 1
+        )
+        Label(
+          Name: "ActionGap1",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "FocusButton",
+          Text: "Focus",
+          Width: -1044,
+          Height: 72,
+          FontSize: 16,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFA78BFA",
+          Shape: 1
+        )
+      }
+      spacer(10)
+      HorizontalArrangement(
+        Name: "ActionRow2",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        Button(
+          Name: "InsightsButton",
+          Text: "Insights",
+          Width: -1044,
+          Height: 72,
+          FontSize: 16,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FF34D399",
+          Shape: 1
+        )
+        Label(
+          Name: "ActionGap2",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "SettingsButton",
+          Text: "Settings",
+          Width: -1044,
+          Height: 72,
+          FontSize: 16,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFFBBF24",
+          Shape: 1
+        )
+      }
+      spacer(18)
+      Label(
+        Name: "FooterLabel",
+        Text: "NEXUS v1.0 · built with ai2cli",
+        Width: -2,
+        FontSize: 10,
+        TextColor: "#FF64748B"
+      )
+      spacer(22)
+    }
+    Clock(Name: "Clock", TimerEnabled: false, TimerAlwaysFires: false)
+    TinyDB(Name: "Storage", Namespace: "nexus")
+  }
+}

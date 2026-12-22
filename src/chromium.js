@@ -33,7 +33,15 @@ function findChromiumExecutable() {
  * Fallback runtime: launch a headless Chromium page, inject the same Stage 1
  * scripts, and execute the Stage 2-5 pipeline in page context.
  */
-async function generateWithChromium({ formName, formJsonText, formObject, bkyXml, packageName, forRepl }) {
+async function generateWithChromium({
+  formName,
+  formJsonText,
+  formObject,
+  bkyXml,
+  packageName,
+  forRepl,
+  externalComponents = [],
+}) {
   assertVendor();
   const executablePath = findChromiumExecutable();
   if (!executablePath) {
@@ -62,7 +70,7 @@ async function generateWithChromium({ formName, formJsonText, formObject, bkyXml
       await page.addScriptTag({ path: file });
     }
     const result = await page.evaluate(
-      ({ formName, formJsonText, formObject, bkyXml, packageName, forRepl }) => {
+      ({ formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }) => {
         if (typeof window.FieldColour === 'function') {
           window.Blockly.FieldColour = window.FieldColour;
         } else if (typeof window.registerFieldColour === 'function') {
@@ -71,6 +79,9 @@ async function generateWithChromium({ formName, formJsonText, formObject, bkyXml
         const container = document.getElementById('blocklyDiv');
         const ws = window.Blockly.BlocklyEditor.create(container, formName, false, false, false);
         ws.populateComponentTypes(JSON.stringify(window.componentTypeJson), {});
+        if (Array.isArray(externalComponents) && externalComponents.length > 0) {
+          ws.populateComponentTypes(JSON.stringify(externalComponents), {});
+        }
         function define(component) {
           ws.addComponent(component.Uuid, component.$Name, component.$Type);
           if (Array.isArray(component.$Components)) {
@@ -162,7 +173,7 @@ async function generateWithChromium({ formName, formJsonText, formObject, bkyXml
           hasEvents: allBlocks.some((block) => block.type === 'component_event'),
         };
       },
-      { formName, formJsonText, formObject, bkyXml, packageName, forRepl }
+      { formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }
     );
     if (typeof result.code !== 'string') {
       throw new Error('AI.Yail.getFormYail did not return a string');

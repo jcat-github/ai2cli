@@ -7,6 +7,7 @@ const { parseScm } = require('./scm');
 const { readJavaProperties } = require('./properties');
 const { resolveProject } = require('./scaffold');
 const { detectJava, detectAnt } = require('./tool-detect');
+const { loadExternalComponents } = require('./extensions');
 const {
   VENDOR_DIR,
   BLOCKLY_VERSION,
@@ -273,6 +274,14 @@ function inspectTarget(target) {
     lines.push(`Project: ${projectName} (${main})`);
     const propertiesRel = path.relative(project.projectRoot, project.propertiesPath);
     lines.push(`  properties: ${propertiesRel.split(path.sep).join('/')}`);
+    const extensionsInfo = loadExternalComponents(project.projectRoot);
+    if (extensionsInfo.components.length > 0) {
+      lines.push(
+        `  extensions: ${extensionsInfo.components
+          .map((component) => `${component.name} (${component.type})`)
+          .join(', ')}`
+      );
+    }
     const scmFiles = collectScmFiles(project.sourceDir, project.projectRoot);
     screens = scmFiles.map((scmPath) => {
       const name = path.basename(scmPath, path.extname(scmPath));

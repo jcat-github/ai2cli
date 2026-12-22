@@ -9,6 +9,7 @@ const {
   preflightBkyXml,
 } = require('./harness');
 const { generateWithChromium } = require('./chromium');
+const { loadExternalComponents, findProjectRootForScm } = require('./extensions');
 
 const RUNTIME_MODES = ['auto', 'linkedom', 'jsdom', 'chromium'];
 
@@ -64,6 +65,9 @@ function createRuntimeForMode(mode, verbose) {
 }
 
 function runRuntime(runtime, context) {
+  if (typeof runtime.registerExternalComponents === 'function') {
+    runtime.registerExternalComponents(context.externalComponents || []);
+  }
   runtime.hydrateComponents(context.formObject);
   const blocks = runtime.loadBlocks(context.formJsonText, context.bkyXml, {
     preflighted: true,
@@ -157,6 +161,13 @@ class YailSession {
     const scmPath = path.resolve(options.scmPath);
     const bkyPath = path.resolve(options.bkyPath);
     const outPath = options.outPath ? path.resolve(options.outPath) : undefined;
+    let externalComponents = options.externalComponents;
+    if (!Array.isArray(externalComponents)) {
+      const projectRoot = options.projectRoot || findProjectRootForScm(scmPath);
+      externalComponents = projectRoot
+        ? loadExternalComponents(projectRoot).components
+        : [];
+    }
 
     const scmSource = fs.readFileSync(scmPath, 'utf8');
     const parsed = parseScm(scmSource);
@@ -170,6 +181,7 @@ class YailSession {
       bkyXml,
       packageName: options.packageName,
       forRepl,
+      externalComponents,
     };
     const hasNonFormComponents = parsed.components.some((component) => component.type !== 'Form');
 

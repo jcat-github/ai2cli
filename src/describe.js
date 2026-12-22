@@ -14,8 +14,21 @@ function loadComponents() {
   return cachedComponents;
 }
 
-function listComponents() {
-  return loadComponents()
+function listComponents(externalComponents = []) {
+  const builtIn = loadComponents();
+  const combined = [...builtIn];
+  for (const component of externalComponents || []) {
+    if (!component || typeof component.name !== 'string') {
+      continue;
+    }
+    const existing = combined.findIndex((candidate) => candidate.name === component.name);
+    if (existing === -1) {
+      combined.push(component);
+    } else {
+      combined[existing] = component;
+    }
+  }
+  return combined
     .map((component) => ({
       name: component.name,
       version: String(component.version),
@@ -23,11 +36,24 @@ function listComponents() {
     .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
 }
 
-function findComponent(name) {
+function findComponent(name, externalComponents = []) {
   if (typeof name !== 'string' || name.length === 0) {
     return null;
   }
-  const components = loadComponents();
+  const builtIn = loadComponents();
+  const combined = [...builtIn];
+  for (const component of externalComponents || []) {
+    if (!component || typeof component.name !== 'string') {
+      continue;
+    }
+    const existing = combined.findIndex((candidate) => candidate.name === component.name);
+    if (existing === -1) {
+      combined.push(component);
+    } else {
+      combined[existing] = component;
+    }
+  }
+  const components = combined;
   const exact = components.find((component) => component.name === name);
   if (exact) {
     return exact;
@@ -136,8 +162,8 @@ function componentReferenceSnippet(component) {
   ].join('\n');
 }
 
-function formatComponentList() {
-  const components = listComponents();
+function formatComponentList(externalComponents = []) {
+  const components = listComponents(externalComponents);
   const lines = [`Available components (${components.length}):`];
   for (const component of components) {
     lines.push(`${component.name}  $Version ${component.version}`);

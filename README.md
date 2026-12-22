@@ -18,7 +18,8 @@ Working examples live in [`examples/`](examples/): a full 1,970-block Scientific
 
 Use it to:
 
-- **Scaffold** projects, screens, and assets: `init`, `add-screen`, `add-asset`
+- **Scaffold** projects, screens, assets, and extensions: `init`, `add-screen`, `add-asset`,
+  `add-extension`
 - **Inspect** projects without reading raw JSON/XML: `tree` (alias `inspect`)
 - **Validate and generate YAIL** offline: `validate`, `generate-yail`
 - **Lint semantic pitfalls** offline before device testing: `lint` (also reported as warnings by `validate`)
@@ -174,6 +175,9 @@ theme=Classic
   files.
 - `add-asset` copies a regular file under `assets/` using a safe `aapt2`-compatible filename (no
   spaces, path separators, `..`, or leading dots).
+- `add-extension` safely unpacks a `.aix` archive into `assets/external_comps/<package>/` after
+  rejecting zip-slip/unsafe entries and verifying a `components.json`/`component.json` descriptor
+  and a `classes.jar`/`AndroidRuntime.jar` runtime jar; see [Extensions](#extensions-aix).
 
 ## Commands
 
@@ -182,11 +186,12 @@ theme=Classic
 | `ai2cli init <dir> --name <AppName> [--package <com.example.app>]` | Create a new project in a new/empty directory |
 | `ai2cli add-screen <ScreenName> --root <project>` | Add a screen using the project's package path |
 | `ai2cli add-asset <file> --root <project> [--name <targetName>]` | Add an asset safely under `assets/` |
+| `ai2cli add-extension <file.aix> --root <project>` | Safely install an external component package |
 | `ai2cli tree <project-dir \| .scm>` (alias `inspect`) | Print component hierarchy and top-level block summary |
 | `ai2cli validate <project-dir \| .scm>` (alias `check`) | Static checks plus dry-run YAIL generation |
 | `ai2cli lint <project-dir \| .scm> [--strict] [--json]` | Fast offline semantic checks (logic, layout, dead code) |
 | `ai2cli generate-yail <target> [options]` | Generate app or REPL YAIL |
-| `ai2cli describe [ComponentName]` | List components or show exact schema/templates |
+| `ai2cli describe [ComponentName] [--root <project>]` | List components or show exact schema/templates |
 | `ai2cli preview <target> [options]` | Live preview through Companion over USB or LAN |
 | `ai2cli export <project-dir> [--out <file.aia>] [--no-yail]` | Package a deterministic `.aia` |
 | `ai2cli import <file.aia> --out <project-dir>` | Safely unpack and validate an `.aia` |
@@ -260,11 +265,39 @@ ai2cli describe
 ai2cli describe Form
 ai2cli describe Button
 ai2cli describe Clock
+ai2cli describe SyntheticExt --root <project-dir>
 ```
 
 `describe` lists every component and its current `$Version`, or prints one component's runtime
 type, `.scm` properties with editor types/defaults, block properties, events, methods, and
-copy-pasteable `.bky` mutation snippets.
+copy-pasteable `.bky` mutation snippets. With `--root <project-dir>`, installed external
+components from `assets/external_comps` are included and their descriptors are hydrated for
+`validate`, `lint`, `tree`, and `generate-yail` as well.
+
+## Extensions (`.aix`)
+
+```sh
+ai2cli add-extension /tmp/MyExtension.aix --root <project-dir>
+ai2cli describe MyExtension --root <project-dir>
+ai2cli validate <project-dir>
+ai2cli lint <project-dir>
+ai2cli generate-yail <project-dir>
+```
+
+`add-extension` validates the archive with the same zip-slip/symlink-safe reader used by
+`import`, derives the package directory from the descriptor's fully-qualified component type
+(for example `com.example.ext`), and unpacks the extension into
+`assets/external_comps/com.example.ext/` (preserving `components.json`, `classes.jar`, `files/`,
+and any other archive members). Malformed archives, archives with multiple extension roots,
+missing descriptors, or missing runtime jars are rejected before writing.
+
+Once installed, extension descriptors are hydrated automatically for every project-directory
+command: `validate` checks extension asset properties and generates extension YAIL, `lint`
+accepts extension block bindings, `tree` lists installed extensions, `describe <Component>
+--root <project>` prints the extension schema/snippets, and `generate-yail` emits the extension's
+fully-qualified runtime type. `export`/`import` preserve `assets/external_comps/**` verbatim.
+`preview` uploads `assets/external_comps/**` to the Companion before pushing the form and asks the
+Companion to load the extension packages via `/_extensions` before the first `/_newblocks` push.
 
 See [`docs/AUTHORING_GUIDE.md`](docs/AUTHORING_GUIDE.md) for the exact `.scm` wrapper,
 `YaVersion`/UUID/component rules, `.bky` XML and mutation schemas, property encoding, color
@@ -304,6 +337,8 @@ Preview options:
 - `--device <serial>` — select an ADB device when multiple are connected
 - `--adb <path>` — adb executable (default `adb` or `AI2CLI_ADB`)
 - `--companion-url <u>` — push to a specific Companion HTTPD (default `127.0.0.1:8001`)
+- `--screen <ScreenName>` — starting screen (default: the main screen from
+  `youngandroidproject/project.properties`, e.g. `Screen1`)
 - `--no-watch` — disable file watching/live reload
 - `--no-push` — serve without pushing to a Companion
 - `--runtime auto|linkedom|jsdom|chromium`
@@ -340,6 +375,32 @@ rendezvous registrations. In Companion:
 Non-loopback bridge requests require the session code (`?code=<code>` or header
 `x-ai2cli-code`). The bridge watches `.scm`, `.bky`, and `assets/`; valid edits live-reload, while
 invalid edits keep the last good YAIL and record `generationError` until the next valid edit.
+
+### Multi-screen preview
+
+`preview <project-dir>` starts on the project's main screen from
+`youngandroidproject/project.properties` unless `--screen <ScreenName>` is passed. All
+`src/**/*.scm` and `.bky` files are watched, so edits to any screen are picked up without
+restarting the bridge.
+
+Switch the active screen with the local bridge endpoint:
+
+```sh
+curl -s -X POST http://127.0.0.1:8000/preview/screen \
+  -H 'Content-Type: application/json' \
+  -d '{"screen":"Screen2"}'
+```
+
+The bridge regenerates `--repl` YAIL for that screen with its own package/form name, pushes
+`(clear-current-form)` plus the new YAIL to the connected Companion (sending any newly changed
+assets and loading extension packages first if needed), and updates `screen`/`formName`/
+`packageName`/`screens` in `GET /preview/state`. Invalid screen names return `400` and unknown
+screens return `404`.
+
+Companion `/_values` return values `pushScreen` (with `screen`) and `popScreen` are also
+monitored: the bridge follows the screen stack, switches the active screen, and pushes that
+screen's YAIL so multi-screen navigation runs without restarting the bridge. Companion
+`/_getversion` and `/_extensions` responses are reported in the bridge state/logs as well.
 
 See [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) for protocol details.
 
@@ -420,18 +481,16 @@ network or performs UI automation.
 
 ## Supported features and limits
 
-Supported: multi-screen validation, offline semantic linting, headless app/REPL YAIL generation, component schema lookup,
+Supported: multi-screen validation and preview switching, offline semantic linting, headless app/REPL YAIL generation, component schema lookup,
 scaffolding/inspection, deterministic `.aia` export and safe import, USB direct-mode Companion
-preview, opt-in LAN rendezvous preview with session-code gating, and live reload.
+preview, opt-in LAN rendezvous preview with session-code gating, `.aix` extension installation
+with descriptor hydration and Companion loading, and live reload.
 
 Current limits:
 
 - No emulator/device UI automation, install, or screenshot wrapper; device verification remains a
   separate ADB/release step.
 - No WebRTC Companion mode; LAN/QR flow requires **Use Legacy Connection**.
-- No external component/extension hydration (`assets/external_comps` files are preserved by
-  `.aia` export/import but not semantically validated).
-- No multi-screen switching in the preview bridge.
 - No live browser preview runtime; desktop generation uses linkedom with jsdom/Chromium fallbacks.
 - `.scm` files are read-only input for validation/generation; version upgrades happen in memory
   during Blockly loading, not written back to disk.

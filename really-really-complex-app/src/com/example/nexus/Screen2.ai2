@@ -1,0 +1,245 @@
+// Nexus - Screen 2: Task Board with priorities, completion, and cleanup.
+import "lib/core.ai2"
+
+screen Screen2(
+  Title: "Task Board",
+  AppName: "Really Really Complex",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FF34D399",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalScrollArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    spacer(18)
+    VerticalArrangement(
+      Name: "Content",
+      Width: -1092,
+      Height: -1,
+      AlignHorizontal: 1,
+      BackgroundColor: "#FF0B1220"
+    ) {
+      Label(
+        Name: "ScreenKicker",
+        Text: "NEXUS / TASKS",
+        Width: -2,
+        FontSize: 11,
+        FontBold: true,
+        TextColor: "#FF34D399"
+      )
+      Label(
+        Name: "ScreenTitle",
+        Text: "Task Board",
+        Width: -2,
+        FontSize: 30,
+        FontBold: true,
+        TextColor: "#FFF8FAFC"
+      )
+      Label(
+        Name: "ScreenSubtitle",
+        Text: "Capture it, prioritize it, finish it.",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(14)
+      VerticalArrangement(
+        Name: "ComposerCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "ComposerTitle",
+          Text: "NEW TASK",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        spacer(6)
+        TextBox(
+          Name: "TaskInput",
+          Width: -2,
+          Height: -1,
+          Hint: "What needs doing?",
+          FontSize: 16,
+          TextColor: "#FFF8FAFC",
+          HintColor: "#FF64748B",
+          BackgroundColor: "#FF162338"
+        )
+        spacer(10)
+        HorizontalArrangement(
+          Name: "ComposerRow",
+          Width: -2,
+          Height: -1,
+          AlignHorizontal: 3,
+          AlignVertical: 2
+        ) {
+          Button(
+            Name: "PriorityButton",
+            Text: "Priority: High",
+            Width: -1044,
+            Height: 58,
+            FontSize: 13,
+            FontBold: true,
+            BackgroundColor: "#FF162338",
+            TextColor: "#FFFBBF24",
+            Shape: 1
+          )
+          Label(
+            Name: "ComposerGap",
+            Text: "",
+            Width: 10,
+            Height: 1,
+            FontSize: 1,
+            HasMargins: false,
+            BackgroundColor: "#00000000"
+          )
+          Button(
+            Name: "AddButton",
+            Text: "Add Task",
+            Width: -1044,
+            Height: 58,
+            FontSize: 15,
+            FontBold: true,
+            BackgroundColor: "#FF34D399",
+            TextColor: "#FF06251A",
+            Shape: 1
+          )
+        }
+        spacer(14)
+      }
+      spacer(12)
+      HorizontalArrangement(
+        Name: "FilterRow",
+        Width: -2,
+        Height: -1,
+        AlignVertical: 2,
+        AlignHorizontal: 1
+      ) {
+        Switch(
+          Name: "ShowDoneSwitch",
+          Text: "Show completed",
+          On: false,
+          FontSize: 13,
+          TextColor: "#FFE2E8F0",
+          TrackColorActive: "#FF34D399",
+          ThumbColorActive: "#FFF8FAFC",
+          TrackColorInactive: "#FF334155",
+          ThumbColorInactive: "#FF94A3B8"
+        )
+      }
+      spacer(4)
+      Label(
+        Name: "StatusLabel",
+        Text: "0 open · 0 done today",
+        Width: -2,
+        FontSize: 12,
+        TextColor: "#FF64748B"
+      )
+      spacer(8)
+      ListView(
+        Name: "TaskList",
+        Width: -2,
+        Height: 360,
+        BackgroundColor: "#FF111C2E",
+        ElementColor: "#FF162338",
+        ElementCornerRadius: 14,
+        ElementMarginsWidth: 6,
+        TextColor: "#FFF8FAFC",
+        TextColorDetail: "#FF94A3B8",
+        FontSize: 18,
+        FontSizeDetail: 12,
+        SelectionColor: "#FF1E3A4A",
+        DividerThickness: 0,
+        ListViewLayout: 0,
+        ShowFilterBar: false
+      )
+      Label(
+        Name: "EmptyLabel",
+        Text: "No tasks yet. Add one above and start building momentum.",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF64748B"
+      )
+      spacer(12)
+      HorizontalArrangement(
+        Name: "ManageRow",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        Button(
+          Name: "DeleteButton",
+          Text: "Delete selected",
+          Width: -1044,
+          Height: 58,
+          FontSize: 13,
+          FontBold: true,
+          BackgroundColor: "#FF3B1723",
+          TextColor: "#FFFB7185",
+          Shape: 1
+        )
+        Label(
+          Name: "ManageGap",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "ClearDoneButton",
+          Text: "Clear completed",
+          Width: -1044,
+          Height: 58,
+          FontSize: 13,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFE2E8F0",
+          Shape: 1
+        )
+      }
+      spacer(10)
+      Label(
+        Name: "TapHint",
+        Text: "Tap any task to toggle it complete.",
+        Width: -2,
+        FontSize: 11,
+        TextColor: "#FF64748B"
+      )
+      spacer(14)
+      Button(
+        Name: "BackButton",
+        Text: "Back to dashboard",
+        Width: -2,
+        Height: 62,
+        FontSize: 15,
+        FontBold: true,
+        BackgroundColor: "#FF162338",
+        TextColor: "#FF38BDF8",
+        Shape: 1
+      )
+      spacer(22)
+    }
+    Clock(Name: "Clock", TimerEnabled: false, TimerAlwaysFires: false)
+    TinyDB(Name: "Storage", Namespace: "nexus")
+    Notifier(Name: "Notifier")
+  }
+}

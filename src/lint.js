@@ -11,6 +11,7 @@ const fs = require('fs');
 const path = require('path');
 const { parseScm } = require('./scm');
 const { readJavaProperties } = require('./properties');
+const { loadExternalComponents, findProjectRootForScm } = require('./extensions');
 
 const ALLOWED_TOP_LEVEL = new Set([
   'component_event',
@@ -712,6 +713,11 @@ function lintTarget(targetArg, options = {}) {
     throw new Error(`Expected a project directory or .scm file: ${targetArg}`);
   }
 
+  const resolvedRoot =
+    projectRoot || (scope === 'screen' ? findProjectRootForScm(screenEntries[0]) : target);
+  const extensionsInfo = loadExternalComponents(resolvedRoot);
+  errors.push(...extensionsInfo.errors);
+
   for (const scmPath of screenEntries) {
     const name = path.basename(scmPath, path.extname(scmPath));
     const bkyPath = scmPath.replace(/\.scm$/i, '.bky');
@@ -764,6 +770,7 @@ function lintTarget(targetArg, options = {}) {
     target,
     scope,
     projectRoot,
+    externalComponents: extensionsInfo.components,
     screens,
     warnings,
     errors,

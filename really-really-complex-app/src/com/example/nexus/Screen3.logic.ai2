@@ -1,0 +1,275 @@
+// Screen 3 logic: countdown timer, phase cycling, focus logging, chime.
+
+var focusMode = 0
+var focusLen = 25
+var breakLen = 5
+var longLen = 15
+var durationSec = 1500
+var remainingSec = 1500
+var running = false
+var statusText = "Ready to focus"
+var minutesLeft = 25
+var secondsLeft = 0
+var progressPct = 0
+var soundOn = 1
+var todayFocus = 0
+var todaySessions = 0
+var totalFocus = 0
+var focusCycle = 0
+var earnedMinutes = 0
+
+to pad2(n) -> raw_xml """<block type="controls_choose" id="raw_pad_choose">
+  <value name="TEST">
+    <block type="math_compare" id="raw_pad_test">
+      <field name="OP">LT</field>
+      <value name="A">
+        <block type="lexical_variable_get" id="raw_pad_var1">
+          <field name="VAR">n</field>
+        </block>
+      </value>
+      <value name="B">
+        <block type="math_number" id="raw_pad_ten">
+          <field name="NUM">10</field>
+        </block>
+      </value>
+    </block>
+  </value>
+  <value name="THENRETURN">
+    <block type="text_join" id="raw_pad_join">
+      <mutation items="2" />
+      <value name="ADD0">
+        <block type="text" id="raw_pad_zero">
+          <field name="TEXT">0</field>
+        </block>
+      </value>
+      <value name="ADD1">
+        <block type="lexical_variable_get" id="raw_pad_var2">
+          <field name="VAR">n</field>
+        </block>
+      </value>
+    </block>
+  </value>
+  <value name="ELSERETURN">
+    <block type="lexical_variable_get" id="raw_pad_var3">
+      <field name="VAR">n</field>
+    </block>
+  </value>
+</block>"""
+
+to floorNum(x) -> raw_xml """<block type="math_floor" id="raw_floor_focus">
+  <field name="OP">FLOOR</field>
+  <value name="NUM">
+    <block type="lexical_variable_get" id="raw_floor_focus_var">
+      <field name="VAR">x</field>
+    </block>
+  </value>
+</block>"""
+
+to roundNum(x) -> raw_xml """<block type="math_round" id="raw_round_focus">
+  <field name="OP">ROUND</field>
+  <value name="NUM">
+    <block type="lexical_variable_get" id="raw_round_focus_var">
+      <field name="VAR">x</field>
+    </block>
+  </value>
+</block>"""
+
+to formatCountdown(m, s) -> join(pad2(m), ":", pad2(s))
+
+to refreshFocus() {
+  minutesLeft = floorNum(remainingSec / 60)
+  secondsLeft = remainingSec - minutesLeft * 60
+  TimerText.Text = formatCountdown(minutesLeft, secondsLeft)
+  StatusLabel.Text = statusText
+  if durationSec > 0 {
+    progressPct = roundNum((durationSec - remainingSec) * 100 / durationSec)
+  } else {
+    progressPct = 0
+  }
+  if progressPct < 0 {
+    progressPct = 0
+  }
+  if progressPct > 100 {
+    progressPct = 100
+  }
+  TimerBar.ThumbPosition = progressPct
+  ProgressLabel.Text = join(progressPct, "% complete")
+  todayFocus = call Storage.GetValue("nexus_today_focus", 0)
+  todaySessions = call Storage.GetValue("nexus_today_sessions", 0)
+  FocusTodayLabel.Text = join(todayFocus, " min focused today")
+  SessionsTodayLabel.Text = join(todaySessions, " sessions today")
+  if running {
+    StartButton.Text = "Pause"
+  } else if remainingSec == durationSec {
+    if focusMode == 0 {
+      StartButton.Text = "Start focus"
+    } else if focusMode == 1 {
+      StartButton.Text = "Start short break"
+    } else {
+      StartButton.Text = "Start long break"
+    }
+  } else {
+    StartButton.Text = "Resume"
+  }
+}
+
+to applyMode() {
+  running = false
+  Clock.TimerEnabled = false
+  if focusMode == 0 {
+    durationSec = focusLen * 60
+    PhaseLabel.Text = "FOCUS SESSION"
+    statusText = "Ready to focus"
+  } else if focusMode == 1 {
+    durationSec = breakLen * 60
+    PhaseLabel.Text = "SHORT BREAK"
+    statusText = "Ready for a short break"
+  } else {
+    durationSec = longLen * 60
+    PhaseLabel.Text = "LONG BREAK"
+    statusText = "Ready for a long break"
+  }
+  remainingSec = durationSec
+  refreshFocus()
+}
+
+to startPause() {
+  if running {
+    running = false
+    Clock.TimerEnabled = false
+    statusText = "Paused. Resume when ready."
+    refreshFocus()
+  } else {
+    if remainingSec <= 0 {
+      remainingSec = durationSec
+    }
+    running = true
+    Clock.TimerEnabled = true
+    if focusMode == 0 {
+      statusText = "Focusing. Phone down."
+    } else {
+      statusText = "On a break. Breathe."
+    }
+    refreshFocus()
+  }
+}
+
+to resetTimer() {
+  running = false
+  Clock.TimerEnabled = false
+  remainingSec = durationSec
+  if focusMode == 0 {
+    statusText = "Ready to focus"
+  } else if focusMode == 1 {
+    statusText = "Ready for a short break"
+  } else {
+    statusText = "Ready for a long break"
+  }
+  refreshFocus()
+}
+
+to skipPhase() {
+  running = false
+  Clock.TimerEnabled = false
+  if focusMode == 0 {
+    focusMode = 1
+  } else {
+    focusMode = 0
+  }
+  applyMode()
+}
+
+to finishSession() {
+  running = false
+  Clock.TimerEnabled = false
+  syncDay()
+  if focusMode == 0 {
+    earnedMinutes = roundNum(focusLen)
+    todayFocus = call Storage.GetValue("nexus_today_focus", 0) + earnedMinutes
+    todaySessions = call Storage.GetValue("nexus_today_sessions", 0) + 1
+    totalFocus = call Storage.GetValue("nexus_total_focus", 0) + earnedMinutes
+    call Storage.StoreValue("nexus_today_focus", todayFocus)
+    call Storage.StoreValue("nexus_today_sessions", todaySessions)
+    call Storage.StoreValue("nexus_total_focus", totalFocus)
+    call Storage.StoreValue("nexus_last_session", join("Focus ", earnedMinutes, " min"))
+    focusCycle = call Storage.GetValue("nexus_focus_cycle", 0) + 1
+    if focusCycle >= 4 {
+      focusCycle = 0
+      focusMode = 2
+    } else {
+      focusMode = 1
+    }
+    call Storage.StoreValue("nexus_focus_cycle", focusCycle)
+    if soundOn == 1 {
+      call Chime.Start()
+      call Chime.Vibrate(450)
+    }
+    call Notifier.ShowAlert("Focus session complete. Time for a break.")
+    applyMode()
+  } else {
+    if soundOn == 1 {
+      call Chime.Start()
+      call Chime.Vibrate(300)
+    }
+    call Notifier.ShowAlert("Break complete. Ready to focus?")
+    focusMode = 0
+    applyMode()
+  }
+}
+
+when Screen3.Initialize {
+  syncDay()
+  TimerBar.Width = -2
+  focusLen = call Storage.GetValue("nexus_focus_len", 25)
+  breakLen = call Storage.GetValue("nexus_break_len", 5)
+  longLen = call Storage.GetValue("nexus_long_len", 15)
+  soundOn = call Storage.GetValue("nexus_sound", 1)
+  focusMode = 0
+  applyMode()
+}
+
+when ModeFocusButton.Click {
+  focusMode = 0
+  applyMode()
+}
+
+when ModeShortButton.Click {
+  focusMode = 1
+  applyMode()
+}
+
+when ModeLongButton.Click {
+  focusMode = 2
+  applyMode()
+}
+
+when StartButton.Click {
+  startPause()
+}
+
+when ResetButton.Click {
+  resetTimer()
+}
+
+when SkipButton.Click {
+  skipPhase()
+}
+
+when Clock.Timer {
+  if remainingSec > 1 {
+    remainingSec = remainingSec - 1
+    refreshFocus()
+  } else {
+    remainingSec = 0
+    refreshFocus()
+    finishSession()
+  }
+}
+
+when BackButton.Click {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_focus_button" />"""
+}
+
+when Screen3.BackPressed {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_focus_back" />"""
+}

@@ -1,0 +1,40 @@
+// Shared Nexus data-layer helpers.
+// Every screen that imports this file must declare TinyDB "Storage" and
+// Clock "Clock" components. The helpers keep daily focus statistics rolled
+// over at midnight and maintain a seven-entry history ring in TinyDB.
+
+var coreDate = ""
+var coreStored = ""
+var coreOldMinutes = 0
+var coreOldSessions = 0
+var coreIndex = 0
+var coreOldDate = ""
+var coreOldMin = 0
+
+to todayKey() -> call Clock.FormatDate(call Clock.Now(), "yyyy-MM-dd")
+
+to shiftHistory() {
+  for each coreIndex in [5, 4, 3, 2, 1, 0] {
+    coreOldDate = call Storage.GetValue(join("nexus_hist_date_", coreIndex), "")
+    coreOldMin = call Storage.GetValue(join("nexus_hist_min_", coreIndex), 0)
+    call Storage.StoreValue(join("nexus_hist_date_", coreIndex + 1), coreOldDate)
+    call Storage.StoreValue(join("nexus_hist_min_", coreIndex + 1), coreOldMin)
+  }
+}
+
+to syncDay() {
+  coreDate = todayKey()
+  coreStored = call Storage.GetValue("nexus_date", "")
+  if coreDate != coreStored {
+    coreOldMinutes = call Storage.GetValue("nexus_today_focus", 0)
+    coreOldSessions = call Storage.GetValue("nexus_today_sessions", 0)
+    if coreStored != "" and coreOldMinutes > 0 {
+      shiftHistory()
+      call Storage.StoreValue("nexus_hist_date_0", coreStored)
+      call Storage.StoreValue("nexus_hist_min_0", coreOldMinutes)
+    }
+    call Storage.StoreValue("nexus_date", coreDate)
+    call Storage.StoreValue("nexus_today_focus", 0)
+    call Storage.StoreValue("nexus_today_sessions", 0)
+  }
+}

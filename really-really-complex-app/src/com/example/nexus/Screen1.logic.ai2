@@ -1,0 +1,137 @@
+// Screen 1 logic: dashboard metrics, coach prompt, and navigation.
+
+var dashTodayFocus = 0
+var dashSessions = 0
+var dashGoal = 60
+var dashDoneToday = 0
+var dashOpen = 0
+var dashTotalFocus = 0
+var dashMomentum = 0
+var dashFocusScore = 0
+var dashTaskScore = 0
+var dashScanIndex = 0
+var dashTaskCount = 0
+var dashActive = 0
+var dashDone = 0
+var dashDoneDate = ""
+var dashHour = 0
+
+to roundNum(x) -> raw_xml """<block type="math_round" id="raw_round_dash">
+  <field name="OP">ROUND</field>
+  <value name="NUM">
+    <block type="lexical_variable_get" id="raw_round_dash_var">
+      <field name="VAR">x</field>
+    </block>
+  </value>
+</block>"""
+
+to scanTasks() {
+  dashOpen = 0
+  dashDoneToday = 0
+  dashTaskCount = call Storage.GetValue("nexus_task_count", 0)
+  dashScanIndex = 1
+  while dashScanIndex <= dashTaskCount {
+    dashActive = call Storage.GetValue(join("nexus_task_", dashScanIndex, "_active"), 0)
+    if dashActive == 1 {
+      dashDone = call Storage.GetValue(join("nexus_task_", dashScanIndex, "_done"), 0)
+      if dashDone == 0 {
+        dashOpen = dashOpen + 1
+      } else {
+        dashDoneDate = call Storage.GetValue(join("nexus_task_", dashScanIndex, "_doneDate"), "")
+        if dashDoneDate == todayKey() {
+          dashDoneToday = dashDoneToday + 1
+        }
+      }
+    }
+    dashScanIndex = dashScanIndex + 1
+  }
+}
+
+to refreshDashboard() {
+  syncDay()
+  dashTodayFocus = call Storage.GetValue("nexus_today_focus", 0)
+  dashSessions = call Storage.GetValue("nexus_today_sessions", 0)
+  dashGoal = call Storage.GetValue("nexus_daily_goal", 60)
+  dashTotalFocus = call Storage.GetValue("nexus_total_focus", 0)
+  if dashGoal < 1 {
+    dashGoal = 60
+  }
+  scanTasks()
+  dashFocusScore = (dashTodayFocus * 60) / dashGoal
+  if dashFocusScore > 60 {
+    dashFocusScore = 60
+  }
+  dashTaskScore = dashDoneToday * 8
+  if dashTaskScore > 40 {
+    dashTaskScore = 40
+  }
+  dashMomentum = roundNum(dashFocusScore + dashTaskScore)
+  if dashMomentum > 100 {
+    dashMomentum = 100
+  }
+  dashHour = call Clock.Hour(call Clock.Now())
+  if dashHour < 12 {
+    GreetingLabel.Text = "Good morning."
+  } else if dashHour < 18 {
+    GreetingLabel.Text = "Good afternoon."
+  } else {
+    GreetingLabel.Text = "Good evening."
+  }
+  DateLabel.Text = call Clock.FormatDate(call Clock.Now(), "EEEE, MMM d")
+  MomentumLabel.Text = join(dashMomentum, "%")
+  MomentumBar.Progress = dashMomentum
+  FocusStatValue.Text = join(dashTodayFocus, "m")
+  TaskStatValue.Text = join(dashDoneToday)
+  SessionStatValue.Text = join(dashSessions)
+  FocusButton.Text = join("Focus · ", dashTodayFocus, "m")
+  TasksButton.Text = join("Tasks · ", dashOpen)
+  if dashTodayFocus >= dashGoal {
+    InsightLabel.Text = "Daily focus goal complete. Protect the win and recharge."
+  } else if dashOpen == 0 {
+    InsightLabel.Text = "Inbox zero. Add one meaningful task for tomorrow."
+  } else if dashDoneToday > 0 {
+    InsightLabel.Text = join("Momentum is building: ", dashDoneToday, " tasks done today. Keep going.")
+  } else {
+    InsightLabel.Text = join("Start small: ", dashOpen, " open tasks are waiting. Pick one and focus.")
+  }
+}
+
+when Screen1.Initialize {
+  refreshDashboard()
+}
+
+when Screen1.OtherScreenClosed(otherScreenName, result) {
+  refreshDashboard()
+}
+
+when TasksButton.Click {
+  raw_xml """<block type="controls_openAnotherScreen" id="raw_open_tasks">
+    <value name="SCREEN">
+      <block type="text" id="raw_open_tasks_value"><field name="TEXT">Screen2</field></block>
+    </value>
+  </block>"""
+}
+
+when FocusButton.Click {
+  raw_xml """<block type="controls_openAnotherScreen" id="raw_open_focus">
+    <value name="SCREEN">
+      <block type="text" id="raw_open_focus_value"><field name="TEXT">Screen3</field></block>
+    </value>
+  </block>"""
+}
+
+when InsightsButton.Click {
+  raw_xml """<block type="controls_openAnotherScreen" id="raw_open_insights">
+    <value name="SCREEN">
+      <block type="text" id="raw_open_insights_value"><field name="TEXT">Screen4</field></block>
+    </value>
+  </block>"""
+}
+
+when SettingsButton.Click {
+  raw_xml """<block type="controls_openAnotherScreen" id="raw_open_settings">
+    <value name="SCREEN">
+      <block type="text" id="raw_open_settings_value"><field name="TEXT">Screen5</field></block>
+    </value>
+  </block>"""
+}

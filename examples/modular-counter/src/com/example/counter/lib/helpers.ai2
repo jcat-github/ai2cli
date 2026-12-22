@@ -1,0 +1,2 @@
+// Imported helper module. Imported declarations merge into the same screen.
+to increment(x) -> x + 1

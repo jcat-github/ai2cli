@@ -1,0 +1,904 @@
+#|
+$Source $Yail
+|#
+
+(define-form com.example.nexus.Screen1 Screen1 #f)
+(require <com.google.youngandroid.runtime>)
+
+(def (p$todayKey ) (call-component-method 'Clock 'FormatDate (*list-for-runtime* (call-component-method 'Clock 'Now (*list-for-runtime*) '())  "yyyy-MM-dd") '(InstantInTime text)))
+(def (p$shiftHistory )  (foreach $coreIndex (begin   (set-var! g$coreOldDate (call-component-method 'Storage 'GetValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_hist_date_" (lexical-value $coreIndex) ) '(text text ) "join")  "") '(text any)))(set-var! g$coreOldMin (call-component-method 'Storage 'GetValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_hist_min_" (lexical-value $coreIndex) ) '(text text ) "join")  0) '(text any)))(call-component-method 'Storage 'StoreValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_hist_date_" (call-yail-primitive + (*list-for-runtime* (lexical-value $coreIndex) 1 ) '(number number ) "+") ) '(text text ) "join")  (get-var g$coreOldDate)) '(text any))(call-component-method 'Storage 'StoreValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_hist_min_" (call-yail-primitive + (*list-for-runtime* (lexical-value $coreIndex) 1 ) '(number number ) "+") ) '(text text ) "join")  (get-var g$coreOldMin)) '(text any))) (call-yail-primitive make-yail-list (*list-for-runtime* 5 4 3 2 1 0 ) '(any any any any any any ) "make a list")))
+(def (p$syncDay )  (set-var! g$coreDate ((get-var p$todayKey) ))(set-var! g$coreStored (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_date"  "") '(text any)))(if (call-yail-primitive yail-not-equal? (*list-for-runtime* (get-var g$coreDate) (get-var g$coreStored)) '(any any) "=") (begin   (set-var! g$coreOldMinutes (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_today_focus"  0) '(text any)))(set-var! g$coreOldSessions (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_today_sessions"  0) '(text any)))(if (and-delayed (not (call-yail-primitive string=? (*list-for-runtime* (get-var g$coreStored) "") '(text text) "not =")) (call-yail-primitive > (*list-for-runtime* (get-var g$coreOldMinutes) 0) '(number number) ">")) (begin   ((get-var p$shiftHistory) )(call-component-method 'Storage 'StoreValue (*list-for-runtime* "nexus_hist_date_0"  (get-var g$coreStored)) '(text any))(call-component-method 'Storage 'StoreValue (*list-for-runtime* "nexus_hist_min_0"  (get-var g$coreOldMinutes)) '(text any))))(call-component-method 'Storage 'StoreValue (*list-for-runtime* "nexus_date"  (get-var g$coreDate)) '(text any))(call-component-method 'Storage 'StoreValue (*list-for-runtime* "nexus_today_focus"  0) '(text any))(call-component-method 'Storage 'StoreValue (*list-for-runtime* "nexus_today_sessions"  0) '(text any)))))
+(def (p$roundNum $x) (call-yail-primitive yail-round (*list-for-runtime* (lexical-value $x)) '(number) "round"))
+(def (p$scanTasks )  (set-var! g$dashOpen 0)(set-var! g$dashDoneToday 0)(set-var! g$dashTaskCount (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_task_count"  0) '(text any)))(set-var! g$dashScanIndex 1)(while (call-yail-primitive <= (*list-for-runtime* (get-var g$dashScanIndex) (get-var g$dashTaskCount)) '(number number) "<=") (begin   (set-var! g$dashActive (call-component-method 'Storage 'GetValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_task_" (get-var g$dashScanIndex) "_active" ) '(text text text ) "join")  0) '(text any)))(if (call-yail-primitive yail-equal? (*list-for-runtime* (get-var g$dashActive) 1) '(any any) "=") (begin   (set-var! g$dashDone (call-component-method 'Storage 'GetValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_task_" (get-var g$dashScanIndex) "_done" ) '(text text text ) "join")  0) '(text any)))(if (call-yail-primitive yail-equal? (*list-for-runtime* (get-var g$dashDone) 0) '(any any) "=") (begin   (set-var! g$dashOpen (call-yail-primitive + (*list-for-runtime* (get-var g$dashOpen) 1 ) '(number number ) "+"))) (begin   (set-var! g$dashDoneDate (call-component-method 'Storage 'GetValue (*list-for-runtime* (call-yail-primitive string-append (*list-for-runtime* "nexus_task_" (get-var g$dashScanIndex) "_doneDate" ) '(text text text ) "join")  "") '(text any)))(if (call-yail-primitive yail-equal? (*list-for-runtime* (get-var g$dashDoneDate) ((get-var p$todayKey) )) '(any any) "=") (begin   (set-var! g$dashDoneToday (call-yail-primitive + (*list-for-runtime* (get-var g$dashDoneToday) 1 ) '(number number ) "+"))))))))(set-var! g$dashScanIndex (call-yail-primitive + (*list-for-runtime* (get-var g$dashScanIndex) 1 ) '(number number ) "+")))))
+(def (p$refreshDashboard )  ((get-var p$syncDay) )(set-var! g$dashTodayFocus (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_today_focus"  0) '(text any)))(set-var! g$dashSessions (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_today_sessions"  0) '(text any)))(set-var! g$dashGoal (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_daily_goal"  60) '(text any)))(set-var! g$dashTotalFocus (call-component-method 'Storage 'GetValue (*list-for-runtime* "nexus_total_focus"  0) '(text any)))(if (call-yail-primitive < (*list-for-runtime* (get-var g$dashGoal) 1) '(number number) "<") (begin   (set-var! g$dashGoal 60)))((get-var p$scanTasks) )(set-var! g$dashFocusScore (call-yail-primitive yail-divide (*list-for-runtime* (call-yail-primitive * (*list-for-runtime* (get-var g$dashTodayFocus) 60 ) '(number number ) "*") (get-var g$dashGoal)) '(number number) "yail-divide"))(if (call-yail-primitive > (*list-for-runtime* (get-var g$dashFocusScore) 60) '(number number) ">") (begin   (set-var! g$dashFocusScore 60)))(set-var! g$dashTaskScore (call-yail-primitive * (*list-for-runtime* (get-var g$dashDoneToday) 8 ) '(number number ) "*"))(if (call-yail-primitive > (*list-for-runtime* (get-var g$dashTaskScore) 40) '(number number) ">") (begin   (set-var! g$dashTaskScore 40)))(set-var! g$dashMomentum ((get-var p$roundNum) (call-yail-primitive + (*list-for-runtime* (get-var g$dashFocusScore) (get-var g$dashTaskScore) ) '(number number ) "+")))(if (call-yail-primitive > (*list-for-runtime* (get-var g$dashMomentum) 100) '(number number) ">") (begin   (set-var! g$dashMomentum 100)))(set-var! g$dashHour (call-component-method 'Clock 'Hour (*list-for-runtime* (call-component-method 'Clock 'Now (*list-for-runtime*) '())) '(InstantInTime)))(if (call-yail-primitive < (*list-for-runtime* (get-var g$dashHour) 12) '(number number) "<") (begin   (set-and-coerce-property! 'GreetingLabel 'Text "Good morning." 'text)) (begin (if (call-yail-primitive < (*list-for-runtime* (get-var g$dashHour) 18) '(number number) "<") (begin   (set-and-coerce-property! 'GreetingLabel 'Text "Good afternoon." 'text)) (begin   (set-and-coerce-property! 'GreetingLabel 'Text "Good evening." 'text)))))(set-and-coerce-property! 'DateLabel 'Text (call-component-method 'Clock 'FormatDate (*list-for-runtime* (call-component-method 'Clock 'Now (*list-for-runtime*) '())  "EEEE, MMM d") '(InstantInTime text)) 'text)(set-and-coerce-property! 'MomentumLabel 'Text (call-yail-primitive string-append (*list-for-runtime* (get-var g$dashMomentum) "%" ) '(text text ) "join") 'text)(set-and-coerce-property! 'MomentumBar 'Progress (get-var g$dashMomentum) 'number)(set-and-coerce-property! 'FocusStatValue 'Text (call-yail-primitive string-append (*list-for-runtime* (get-var g$dashTodayFocus) "m" ) '(text text ) "join") 'text)(set-and-coerce-property! 'TaskStatValue 'Text (call-yail-primitive string-append (*list-for-runtime* (get-var g$dashDoneToday) ) '(text ) "join") 'text)(set-and-coerce-property! 'SessionStatValue 'Text (call-yail-primitive string-append (*list-for-runtime* (get-var g$dashSessions) ) '(text ) "join") 'text)(set-and-coerce-property! 'FocusButton 'Text (call-yail-primitive string-append (*list-for-runtime* "Focus \u00b7 " (get-var g$dashTodayFocus) "m" ) '(text text text ) "join") 'text)(set-and-coerce-property! 'TasksButton 'Text (call-yail-primitive string-append (*list-for-runtime* "Tasks \u00b7 " (get-var g$dashOpen) ) '(text text ) "join") 'text)(if (call-yail-primitive >= (*list-for-runtime* (get-var g$dashTodayFocus) (get-var g$dashGoal)) '(number number) ">=") (begin   (set-and-coerce-property! 'InsightLabel 'Text "Daily focus goal complete. Protect the win and recharge." 'text)) (begin (if (call-yail-primitive yail-equal? (*list-for-runtime* (get-var g$dashOpen) 0) '(any any) "=") (begin   (set-and-coerce-property! 'InsightLabel 'Text "Inbox zero. Add one meaningful task for tomorrow." 'text)) (begin (if (call-yail-primitive > (*list-for-runtime* (get-var g$dashDoneToday) 0) '(number number) ">") (begin   (set-and-coerce-property! 'InsightLabel 'Text (call-yail-primitive string-append (*list-for-runtime* "Momentum is building: " (get-var g$dashDoneToday) " tasks done today. Keep going." ) '(text text text ) "join") 'text)) (begin   (set-and-coerce-property! 'InsightLabel 'Text (call-yail-primitive string-append (*list-for-runtime* "Start small: " (get-var g$dashOpen) " open tasks are waiting. Pick one and focus." ) '(text text text ) "join") 'text))))))))
+(def g$coreDate "")
+(def g$coreStored "")
+(def g$coreOldMinutes 0)
+(def g$coreOldSessions 0)
+(def g$coreIndex 0)
+(def g$coreOldDate "")
+(def g$coreOldMin 0)
+(def g$dashTodayFocus 0)
+(def g$dashSessions 0)
+(def g$dashGoal 60)
+(def g$dashDoneToday 0)
+(def g$dashOpen 0)
+(def g$dashTotalFocus 0)
+(def g$dashMomentum 0)
+(def g$dashFocusScore 0)
+(def g$dashTaskScore 0)
+(def g$dashScanIndex 0)
+(def g$dashTaskCount 0)
+(def g$dashActive 0)
+(def g$dashDone 0)
+(def g$dashDoneDate "")
+(def g$dashHour 0)
+;;; Screen1
+
+(do-after-form-creation (set-and-coerce-property! 'Screen1 'AccentColor #xFF38BDF8 'number)
+ (set-and-coerce-property! 'Screen1 'ActionBar #f 'boolean)
+ (set-and-coerce-property! 'Screen1 'AppName "Really Really Complex" 'text)
+ (set-and-coerce-property! 'Screen1 'BackgroundColor #xFF0B1220 'number)
+ (set-and-coerce-property! 'Screen1 'Icon "icon.png" 'text)
+ (set-and-coerce-property! 'Screen1 'PrimaryColor #xFF0B1220 'number)
+ (set-and-coerce-property! 'Screen1 'PrimaryColorDark #xFF0B1220 'number)
+ (set-and-coerce-property! 'Screen1 'ScreenOrientation "portrait" 'text)
+ (set-and-coerce-property! 'Screen1 'ShowListsAsJson #t 'boolean)
+ (set-and-coerce-property! 'Screen1 'ShowStatusBar #t 'boolean)
+ (set-and-coerce-property! 'Screen1 'Sizing "Responsive" 'text)
+ (set-and-coerce-property! 'Screen1 'Theme "AppTheme" 'text)
+ (set-and-coerce-property! 'Screen1 'Title "Nexus" 'text)
+ (set-and-coerce-property! 'Screen1 'TitleVisible #f 'boolean)
+)
+
+(define-event Screen1 Initialize()(set-this-form)
+    ((get-var p$refreshDashboard) ))
+(define-event Screen1 OtherScreenClosed($otherScreenName $result)(set-this-form)
+    ((get-var p$refreshDashboard) ))
+;;; Root
+
+(add-component Screen1 com.google.appinventor.components.runtime.VerticalScrollArrangement Root 
+(set-and-coerce-property! 'Root 'AlignHorizontal 3 'number)
+
+(set-and-coerce-property! 'Root 'BackgroundColor #xFF0B1220 'number)
+
+(set-and-coerce-property! 'Root 'Height -2 'number)
+
+(set-and-coerce-property! 'Root 'Width -2 'number)
+
+)
+
+;;; Spacer1
+
+(add-component Root com.google.appinventor.components.runtime.Label Spacer1 
+(set-and-coerce-property! 'Spacer1 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer1 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer1 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer1 'Height 18 'number)
+
+(set-and-coerce-property! 'Spacer1 'Text "" 'text)
+
+)
+
+;;; Content
+
+(add-component Root com.google.appinventor.components.runtime.VerticalArrangement Content 
+(set-and-coerce-property! 'Content 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'Content 'BackgroundColor #xFF0B1220 'number)
+
+(set-and-coerce-property! 'Content 'Height -1 'number)
+
+(set-and-coerce-property! 'Content 'Width -1092 'number)
+
+)
+
+;;; BrandRow
+
+(add-component Content com.google.appinventor.components.runtime.HorizontalArrangement BrandRow 
+(set-and-coerce-property! 'BrandRow 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'BrandRow 'AlignVertical 2 'number)
+
+(set-and-coerce-property! 'BrandRow 'Height -1 'number)
+
+(set-and-coerce-property! 'BrandRow 'Width -2 'number)
+
+)
+
+;;; BrandLogo
+
+(add-component BrandRow com.google.appinventor.components.runtime.Image BrandLogo 
+(set-and-coerce-property! 'BrandLogo 'AlternateText "Nexus orbit logo" 'text)
+
+(set-and-coerce-property! 'BrandLogo 'Height 54 'number)
+
+(set-and-coerce-property! 'BrandLogo 'Picture "logo.png" 'text)
+
+(set-and-coerce-property! 'BrandLogo 'ScalePictureToFit #t 'boolean)
+
+(set-and-coerce-property! 'BrandLogo 'Width 54 'number)
+
+)
+
+;;; BrandGap
+
+(add-component BrandRow com.google.appinventor.components.runtime.Label BrandGap 
+(set-and-coerce-property! 'BrandGap 'BackgroundColor #x00000000 'number)
+
+(set-and-coerce-property! 'BrandGap 'FontSize 1 'number)
+
+(set-and-coerce-property! 'BrandGap 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'BrandGap 'Height 1 'number)
+
+(set-and-coerce-property! 'BrandGap 'Text "" 'text)
+
+(set-and-coerce-property! 'BrandGap 'Width 12 'number)
+
+)
+
+;;; BrandText
+
+(add-component BrandRow com.google.appinventor.components.runtime.VerticalArrangement BrandText 
+(set-and-coerce-property! 'BrandText 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'BrandText 'Height -1 'number)
+
+(set-and-coerce-property! 'BrandText 'Width -1 'number)
+
+)
+
+;;; BrandTitle
+
+(add-component BrandText com.google.appinventor.components.runtime.Label BrandTitle 
+(set-and-coerce-property! 'BrandTitle 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'BrandTitle 'FontSize 26 'number)
+
+(set-and-coerce-property! 'BrandTitle 'Text "NEXUS" 'text)
+
+(set-and-coerce-property! 'BrandTitle 'TextColor #xFF38BDF8 'number)
+
+)
+
+;;; BrandSub
+
+(add-component BrandText com.google.appinventor.components.runtime.Label BrandSub 
+(set-and-coerce-property! 'BrandSub 'FontSize 10 'number)
+
+(set-and-coerce-property! 'BrandSub 'Text "COMMAND CENTER" 'text)
+
+(set-and-coerce-property! 'BrandSub 'TextColor #xFF64748B 'number)
+
+)
+
+;;; Spacer2
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer2 
+(set-and-coerce-property! 'Spacer2 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer2 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer2 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer2 'Height 12 'number)
+
+(set-and-coerce-property! 'Spacer2 'Text "" 'text)
+
+)
+
+;;; GreetingLabel
+
+(add-component Content com.google.appinventor.components.runtime.Label GreetingLabel 
+(set-and-coerce-property! 'GreetingLabel 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'GreetingLabel 'FontSize 20 'number)
+
+(set-and-coerce-property! 'GreetingLabel 'Text "Welcome back." 'text)
+
+(set-and-coerce-property! 'GreetingLabel 'TextColor #xFFF8FAFC 'number)
+
+(set-and-coerce-property! 'GreetingLabel 'Width -2 'number)
+
+)
+
+;;; DateLabel
+
+(add-component Content com.google.appinventor.components.runtime.Label DateLabel 
+(set-and-coerce-property! 'DateLabel 'FontSize 13 'number)
+
+(set-and-coerce-property! 'DateLabel 'Text "" 'text)
+
+(set-and-coerce-property! 'DateLabel 'TextColor #xFF94A3B8 'number)
+
+(set-and-coerce-property! 'DateLabel 'Width -2 'number)
+
+)
+
+;;; Spacer3
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer3 
+(set-and-coerce-property! 'Spacer3 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer3 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer3 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer3 'Height 16 'number)
+
+(set-and-coerce-property! 'Spacer3 'Text "" 'text)
+
+)
+
+;;; MomentumCard
+
+(add-component Content com.google.appinventor.components.runtime.VerticalArrangement MomentumCard 
+(set-and-coerce-property! 'MomentumCard 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'MomentumCard 'BackgroundColor #xFF111C2E 'number)
+
+(set-and-coerce-property! 'MomentumCard 'Height -1 'number)
+
+(set-and-coerce-property! 'MomentumCard 'Width -2 'number)
+
+)
+
+;;; Spacer4
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label Spacer4 
+(set-and-coerce-property! 'Spacer4 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer4 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer4 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer4 'Height 14 'number)
+
+(set-and-coerce-property! 'Spacer4 'Text "" 'text)
+
+)
+
+;;; MomentumKicker
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label MomentumKicker 
+(set-and-coerce-property! 'MomentumKicker 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'MomentumKicker 'FontSize 11 'number)
+
+(set-and-coerce-property! 'MomentumKicker 'Text "TODAY'S MOMENTUM" 'text)
+
+(set-and-coerce-property! 'MomentumKicker 'TextColor #xFF94A3B8 'number)
+
+(set-and-coerce-property! 'MomentumKicker 'Width -2 'number)
+
+)
+
+;;; MomentumLabel
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label MomentumLabel 
+(set-and-coerce-property! 'MomentumLabel 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'MomentumLabel 'FontSize 56 'number)
+
+(set-and-coerce-property! 'MomentumLabel 'Text "0%" 'text)
+
+(set-and-coerce-property! 'MomentumLabel 'TextColor #xFF38BDF8 'number)
+
+(set-and-coerce-property! 'MomentumLabel 'Width -2 'number)
+
+)
+
+;;; MomentumCaption
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label MomentumCaption 
+(set-and-coerce-property! 'MomentumCaption 'FontSize 12 'number)
+
+(set-and-coerce-property! 'MomentumCaption 'Text "Daily focus + completed tasks, scored out of 100" 'text)
+
+(set-and-coerce-property! 'MomentumCaption 'TextColor #xFF64748B 'number)
+
+(set-and-coerce-property! 'MomentumCaption 'Width -2 'number)
+
+)
+
+;;; Spacer5
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label Spacer5 
+(set-and-coerce-property! 'Spacer5 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer5 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer5 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer5 'Height 10 'number)
+
+(set-and-coerce-property! 'Spacer5 'Text "" 'text)
+
+)
+
+;;; MomentumBar
+
+(add-component MomentumCard com.google.appinventor.components.runtime.LinearProgress MomentumBar 
+(set-and-coerce-property! 'MomentumBar 'Indeterminate #f 'boolean)
+
+(set-and-coerce-property! 'MomentumBar 'IndeterminateColor #xFF162338 'number)
+
+(set-and-coerce-property! 'MomentumBar 'Maximum 100 'number)
+
+(set-and-coerce-property! 'MomentumBar 'Minimum 0 'number)
+
+(set-and-coerce-property! 'MomentumBar 'ProgressColor #xFF38BDF8 'number)
+
+)
+
+;;; Spacer6
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label Spacer6 
+(set-and-coerce-property! 'Spacer6 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer6 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer6 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer6 'Height 16 'number)
+
+(set-and-coerce-property! 'Spacer6 'Text "" 'text)
+
+)
+
+;;; StatsRow
+
+(add-component MomentumCard com.google.appinventor.components.runtime.HorizontalArrangement StatsRow 
+(set-and-coerce-property! 'StatsRow 'AlignHorizontal 3 'number)
+
+(set-and-coerce-property! 'StatsRow 'AlignVertical 2 'number)
+
+(set-and-coerce-property! 'StatsRow 'Height -1 'number)
+
+(set-and-coerce-property! 'StatsRow 'Width -2 'number)
+
+)
+
+;;; FocusStatCard
+
+(add-component StatsRow com.google.appinventor.components.runtime.VerticalArrangement FocusStatCard 
+(set-and-coerce-property! 'FocusStatCard 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'FocusStatCard 'Height -1 'number)
+
+(set-and-coerce-property! 'FocusStatCard 'Width -1029 'number)
+
+)
+
+;;; FocusStatValue
+
+(add-component FocusStatCard com.google.appinventor.components.runtime.Label FocusStatValue 
+(set-and-coerce-property! 'FocusStatValue 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'FocusStatValue 'FontSize 24 'number)
+
+(set-and-coerce-property! 'FocusStatValue 'Text "0m" 'text)
+
+(set-and-coerce-property! 'FocusStatValue 'TextColor #xFFF8FAFC 'number)
+
+(set-and-coerce-property! 'FocusStatValue 'Width -2 'number)
+
+)
+
+;;; FocusStatLabel
+
+(add-component FocusStatCard com.google.appinventor.components.runtime.Label FocusStatLabel 
+(set-and-coerce-property! 'FocusStatLabel 'FontSize 10 'number)
+
+(set-and-coerce-property! 'FocusStatLabel 'Text "FOCUS" 'text)
+
+(set-and-coerce-property! 'FocusStatLabel 'TextColor #xFF64748B 'number)
+
+(set-and-coerce-property! 'FocusStatLabel 'Width -2 'number)
+
+)
+
+;;; StatsGap1
+
+(add-component StatsRow com.google.appinventor.components.runtime.Label StatsGap1 
+(set-and-coerce-property! 'StatsGap1 'BackgroundColor #x00000000 'number)
+
+(set-and-coerce-property! 'StatsGap1 'FontSize 1 'number)
+
+(set-and-coerce-property! 'StatsGap1 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'StatsGap1 'Height 1 'number)
+
+(set-and-coerce-property! 'StatsGap1 'Text "" 'text)
+
+(set-and-coerce-property! 'StatsGap1 'Width 8 'number)
+
+)
+
+;;; TaskStatCard
+
+(add-component StatsRow com.google.appinventor.components.runtime.VerticalArrangement TaskStatCard 
+(set-and-coerce-property! 'TaskStatCard 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'TaskStatCard 'Height -1 'number)
+
+(set-and-coerce-property! 'TaskStatCard 'Width -1029 'number)
+
+)
+
+;;; TaskStatValue
+
+(add-component TaskStatCard com.google.appinventor.components.runtime.Label TaskStatValue 
+(set-and-coerce-property! 'TaskStatValue 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'TaskStatValue 'FontSize 24 'number)
+
+(set-and-coerce-property! 'TaskStatValue 'Text "0" 'text)
+
+(set-and-coerce-property! 'TaskStatValue 'TextColor #xFF34D399 'number)
+
+(set-and-coerce-property! 'TaskStatValue 'Width -2 'number)
+
+)
+
+;;; TaskStatLabel
+
+(add-component TaskStatCard com.google.appinventor.components.runtime.Label TaskStatLabel 
+(set-and-coerce-property! 'TaskStatLabel 'FontSize 10 'number)
+
+(set-and-coerce-property! 'TaskStatLabel 'Text "DONE TODAY" 'text)
+
+(set-and-coerce-property! 'TaskStatLabel 'TextColor #xFF64748B 'number)
+
+(set-and-coerce-property! 'TaskStatLabel 'Width -2 'number)
+
+)
+
+;;; StatsGap2
+
+(add-component StatsRow com.google.appinventor.components.runtime.Label StatsGap2 
+(set-and-coerce-property! 'StatsGap2 'BackgroundColor #x00000000 'number)
+
+(set-and-coerce-property! 'StatsGap2 'FontSize 1 'number)
+
+(set-and-coerce-property! 'StatsGap2 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'StatsGap2 'Height 1 'number)
+
+(set-and-coerce-property! 'StatsGap2 'Text "" 'text)
+
+(set-and-coerce-property! 'StatsGap2 'Width 8 'number)
+
+)
+
+;;; SessionStatCard
+
+(add-component StatsRow com.google.appinventor.components.runtime.VerticalArrangement SessionStatCard 
+(set-and-coerce-property! 'SessionStatCard 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'SessionStatCard 'Height -1 'number)
+
+(set-and-coerce-property! 'SessionStatCard 'Width -1029 'number)
+
+)
+
+;;; SessionStatValue
+
+(add-component SessionStatCard com.google.appinventor.components.runtime.Label SessionStatValue 
+(set-and-coerce-property! 'SessionStatValue 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'SessionStatValue 'FontSize 24 'number)
+
+(set-and-coerce-property! 'SessionStatValue 'Text "0" 'text)
+
+(set-and-coerce-property! 'SessionStatValue 'TextColor #xFFA78BFA 'number)
+
+(set-and-coerce-property! 'SessionStatValue 'Width -2 'number)
+
+)
+
+;;; SessionStatLabel
+
+(add-component SessionStatCard com.google.appinventor.components.runtime.Label SessionStatLabel 
+(set-and-coerce-property! 'SessionStatLabel 'FontSize 10 'number)
+
+(set-and-coerce-property! 'SessionStatLabel 'Text "SESSIONS" 'text)
+
+(set-and-coerce-property! 'SessionStatLabel 'TextColor #xFF64748B 'number)
+
+(set-and-coerce-property! 'SessionStatLabel 'Width -2 'number)
+
+)
+
+;;; Spacer7
+
+(add-component MomentumCard com.google.appinventor.components.runtime.Label Spacer7 
+(set-and-coerce-property! 'Spacer7 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer7 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer7 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer7 'Height 14 'number)
+
+(set-and-coerce-property! 'Spacer7 'Text "" 'text)
+
+)
+
+;;; Spacer8
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer8 
+(set-and-coerce-property! 'Spacer8 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer8 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer8 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer8 'Height 12 'number)
+
+(set-and-coerce-property! 'Spacer8 'Text "" 'text)
+
+)
+
+;;; InsightCard
+
+(add-component Content com.google.appinventor.components.runtime.VerticalArrangement InsightCard 
+(set-and-coerce-property! 'InsightCard 'AlignHorizontal 1 'number)
+
+(set-and-coerce-property! 'InsightCard 'BackgroundColor #xFF111C2E 'number)
+
+(set-and-coerce-property! 'InsightCard 'Height -1 'number)
+
+(set-and-coerce-property! 'InsightCard 'Width -2 'number)
+
+)
+
+;;; Spacer9
+
+(add-component InsightCard com.google.appinventor.components.runtime.Label Spacer9 
+(set-and-coerce-property! 'Spacer9 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer9 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer9 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer9 'Height 12 'number)
+
+(set-and-coerce-property! 'Spacer9 'Text "" 'text)
+
+)
+
+;;; InsightKicker
+
+(add-component InsightCard com.google.appinventor.components.runtime.Label InsightKicker 
+(set-and-coerce-property! 'InsightKicker 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'InsightKicker 'FontSize 10 'number)
+
+(set-and-coerce-property! 'InsightKicker 'Text "COACH" 'text)
+
+(set-and-coerce-property! 'InsightKicker 'TextColor #xFF34D399 'number)
+
+(set-and-coerce-property! 'InsightKicker 'Width -2 'number)
+
+)
+
+;;; Spacer10
+
+(add-component InsightCard com.google.appinventor.components.runtime.Label Spacer10 
+(set-and-coerce-property! 'Spacer10 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer10 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer10 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer10 'Height 4 'number)
+
+(set-and-coerce-property! 'Spacer10 'Text "" 'text)
+
+)
+
+;;; InsightLabel
+
+(add-component InsightCard com.google.appinventor.components.runtime.Label InsightLabel 
+(set-and-coerce-property! 'InsightLabel 'FontSize 14 'number)
+
+(set-and-coerce-property! 'InsightLabel 'Text "Start small and keep moving." 'text)
+
+(set-and-coerce-property! 'InsightLabel 'TextColor #xFFE2E8F0 'number)
+
+(set-and-coerce-property! 'InsightLabel 'Width -2 'number)
+
+)
+
+;;; Spacer11
+
+(add-component InsightCard com.google.appinventor.components.runtime.Label Spacer11 
+(set-and-coerce-property! 'Spacer11 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer11 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer11 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer11 'Height 12 'number)
+
+(set-and-coerce-property! 'Spacer11 'Text "" 'text)
+
+)
+
+;;; Spacer12
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer12 
+(set-and-coerce-property! 'Spacer12 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer12 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer12 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer12 'Height 14 'number)
+
+(set-and-coerce-property! 'Spacer12 'Text "" 'text)
+
+)
+
+;;; ActionsTitle
+
+(add-component Content com.google.appinventor.components.runtime.Label ActionsTitle 
+(set-and-coerce-property! 'ActionsTitle 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'ActionsTitle 'FontSize 11 'number)
+
+(set-and-coerce-property! 'ActionsTitle 'Text "QUICK ACTIONS" 'text)
+
+(set-and-coerce-property! 'ActionsTitle 'TextColor #xFF94A3B8 'number)
+
+(set-and-coerce-property! 'ActionsTitle 'Width -2 'number)
+
+)
+
+;;; Spacer13
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer13 
+(set-and-coerce-property! 'Spacer13 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer13 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer13 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer13 'Height 8 'number)
+
+(set-and-coerce-property! 'Spacer13 'Text "" 'text)
+
+)
+
+;;; ActionRow1
+
+(add-component Content com.google.appinventor.components.runtime.HorizontalArrangement ActionRow1 
+(set-and-coerce-property! 'ActionRow1 'AlignHorizontal 3 'number)
+
+(set-and-coerce-property! 'ActionRow1 'AlignVertical 2 'number)
+
+(set-and-coerce-property! 'ActionRow1 'Height -1 'number)
+
+(set-and-coerce-property! 'ActionRow1 'Width -2 'number)
+
+)
+
+;;; TasksButton
+
+(add-component ActionRow1 com.google.appinventor.components.runtime.Button TasksButton 
+(set-and-coerce-property! 'TasksButton 'BackgroundColor #xFF162338 'number)
+
+(set-and-coerce-property! 'TasksButton 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'TasksButton 'FontSize 16 'number)
+
+(set-and-coerce-property! 'TasksButton 'Height 72 'number)
+
+(set-and-coerce-property! 'TasksButton 'Shape 1 'number)
+
+(set-and-coerce-property! 'TasksButton 'Text "Tasks" 'text)
+
+(set-and-coerce-property! 'TasksButton 'TextColor #xFF38BDF8 'number)
+
+(set-and-coerce-property! 'TasksButton 'Width -1044 'number)
+
+)
+
+(define-event TasksButton Click()(set-this-form)
+    (call-yail-primitive open-another-screen (*list-for-runtime* "Screen2") '(text) "open another screen"))
+;;; ActionGap1
+
+(add-component ActionRow1 com.google.appinventor.components.runtime.Label ActionGap1 
+(set-and-coerce-property! 'ActionGap1 'BackgroundColor #x00000000 'number)
+
+(set-and-coerce-property! 'ActionGap1 'FontSize 1 'number)
+
+(set-and-coerce-property! 'ActionGap1 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'ActionGap1 'Height 1 'number)
+
+(set-and-coerce-property! 'ActionGap1 'Text "" 'text)
+
+(set-and-coerce-property! 'ActionGap1 'Width 10 'number)
+
+)
+
+;;; FocusButton
+
+(add-component ActionRow1 com.google.appinventor.components.runtime.Button FocusButton 
+(set-and-coerce-property! 'FocusButton 'BackgroundColor #xFF162338 'number)
+
+(set-and-coerce-property! 'FocusButton 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'FocusButton 'FontSize 16 'number)
+
+(set-and-coerce-property! 'FocusButton 'Height 72 'number)
+
+(set-and-coerce-property! 'FocusButton 'Shape 1 'number)
+
+(set-and-coerce-property! 'FocusButton 'Text "Focus" 'text)
+
+(set-and-coerce-property! 'FocusButton 'TextColor #xFFA78BFA 'number)
+
+(set-and-coerce-property! 'FocusButton 'Width -1044 'number)
+
+)
+
+(define-event FocusButton Click()(set-this-form)
+    (call-yail-primitive open-another-screen (*list-for-runtime* "Screen3") '(text) "open another screen"))
+;;; Spacer14
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer14 
+(set-and-coerce-property! 'Spacer14 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer14 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer14 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer14 'Height 10 'number)
+
+(set-and-coerce-property! 'Spacer14 'Text "" 'text)
+
+)
+
+;;; ActionRow2
+
+(add-component Content com.google.appinventor.components.runtime.HorizontalArrangement ActionRow2 
+(set-and-coerce-property! 'ActionRow2 'AlignHorizontal 3 'number)
+
+(set-and-coerce-property! 'ActionRow2 'AlignVertical 2 'number)
+
+(set-and-coerce-property! 'ActionRow2 'Height -1 'number)
+
+(set-and-coerce-property! 'ActionRow2 'Width -2 'number)
+
+)
+
+;;; InsightsButton
+
+(add-component ActionRow2 com.google.appinventor.components.runtime.Button InsightsButton 
+(set-and-coerce-property! 'InsightsButton 'BackgroundColor #xFF162338 'number)
+
+(set-and-coerce-property! 'InsightsButton 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'InsightsButton 'FontSize 16 'number)
+
+(set-and-coerce-property! 'InsightsButton 'Height 72 'number)
+
+(set-and-coerce-property! 'InsightsButton 'Shape 1 'number)
+
+(set-and-coerce-property! 'InsightsButton 'Text "Insights" 'text)
+
+(set-and-coerce-property! 'InsightsButton 'TextColor #xFF34D399 'number)
+
+(set-and-coerce-property! 'InsightsButton 'Width -1044 'number)
+
+)
+
+(define-event InsightsButton Click()(set-this-form)
+    (call-yail-primitive open-another-screen (*list-for-runtime* "Screen4") '(text) "open another screen"))
+;;; ActionGap2
+
+(add-component ActionRow2 com.google.appinventor.components.runtime.Label ActionGap2 
+(set-and-coerce-property! 'ActionGap2 'BackgroundColor #x00000000 'number)
+
+(set-and-coerce-property! 'ActionGap2 'FontSize 1 'number)
+
+(set-and-coerce-property! 'ActionGap2 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'ActionGap2 'Height 1 'number)
+
+(set-and-coerce-property! 'ActionGap2 'Text "" 'text)
+
+(set-and-coerce-property! 'ActionGap2 'Width 10 'number)
+
+)
+
+;;; SettingsButton
+
+(add-component ActionRow2 com.google.appinventor.components.runtime.Button SettingsButton 
+(set-and-coerce-property! 'SettingsButton 'BackgroundColor #xFF162338 'number)
+
+(set-and-coerce-property! 'SettingsButton 'FontBold #t 'boolean)
+
+(set-and-coerce-property! 'SettingsButton 'FontSize 16 'number)
+
+(set-and-coerce-property! 'SettingsButton 'Height 72 'number)
+
+(set-and-coerce-property! 'SettingsButton 'Shape 1 'number)
+
+(set-and-coerce-property! 'SettingsButton 'Text "Settings" 'text)
+
+(set-and-coerce-property! 'SettingsButton 'TextColor #xFFFBBF24 'number)
+
+(set-and-coerce-property! 'SettingsButton 'Width -1044 'number)
+
+)
+
+(define-event SettingsButton Click()(set-this-form)
+    (call-yail-primitive open-another-screen (*list-for-runtime* "Screen5") '(text) "open another screen"))
+;;; Spacer15
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer15 
+(set-and-coerce-property! 'Spacer15 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer15 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer15 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer15 'Height 18 'number)
+
+(set-and-coerce-property! 'Spacer15 'Text "" 'text)
+
+)
+
+;;; FooterLabel
+
+(add-component Content com.google.appinventor.components.runtime.Label FooterLabel 
+(set-and-coerce-property! 'FooterLabel 'FontSize 10 'number)
+
+(set-and-coerce-property! 'FooterLabel 'Text "NEXUS v1.0 \u00b7 built with ai2cli" 'text)
+
+(set-and-coerce-property! 'FooterLabel 'TextColor #xFF64748B 'number)
+
+(set-and-coerce-property! 'FooterLabel 'Width -2 'number)
+
+)
+
+;;; Spacer16
+
+(add-component Content com.google.appinventor.components.runtime.Label Spacer16 
+(set-and-coerce-property! 'Spacer16 'BackgroundColor #x00FFFFFF 'number)
+
+(set-and-coerce-property! 'Spacer16 'FontSize 1.0 'number)
+
+(set-and-coerce-property! 'Spacer16 'HasMargins #f 'boolean)
+
+(set-and-coerce-property! 'Spacer16 'Height 22 'number)
+
+(set-and-coerce-property! 'Spacer16 'Text "" 'text)
+
+)
+
+;;; Clock
+
+(add-component Root com.google.appinventor.components.runtime.Clock Clock 
+(set-and-coerce-property! 'Clock 'TimerAlwaysFires #f 'boolean)
+
+(set-and-coerce-property! 'Clock 'TimerEnabled #f 'boolean)
+
+)
+
+;;; Storage
+
+(add-component Root com.google.appinventor.components.runtime.TinyDB Storage 
+(set-and-coerce-property! 'Storage 'Namespace "nexus" 'text)
+
+)
+
+(init-runtime)

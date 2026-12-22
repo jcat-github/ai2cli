@@ -10,7 +10,6 @@ const { assertVendor, getScriptOrder } = require('./upstream');
 // bootstrap happens.
 const MUTATION_REQUIRED_BLOCKS = new Set([
   'mutator_container',
-  'color_split_color',
   'component_all_component_block',
   'component_event',
   'component_method',
@@ -549,6 +548,36 @@ function installHeadlessBlockShims(window) {
   B.Field.prototype.init = function init() {
     this.fieldGroup_ = this.fieldGroup_ || {};
   };
+  // math_number_radix calls the multiselect plugin's undo-suppression helper
+  // while its dropdown validates during block construction. The headless
+  // runtime does not boot the editor's multiselect plugin, so provide the
+  // same record-undo guard directly; validation of the block itself must not
+  // depend on whether a full editor workspace exists.
+  if (window.AI && window.AI.Blockly) {
+    if (!window.AI.Blockly.multiselect) {
+      window.AI.Blockly.multiselect = {};
+    }
+    if (typeof window.AI.Blockly.multiselect.withoutMultiFieldUpdates !== 'function') {
+      window.AI.Blockly.multiselect.withoutMultiFieldUpdates = function withoutMultiFieldUpdates(fn) {
+        const events = B.Events;
+        const canToggleUndo =
+          events &&
+          typeof events.getRecordUndo === 'function' &&
+          typeof events.setRecordUndo === 'function';
+        const previous = canToggleUndo ? events.getRecordUndo() : undefined;
+        if (canToggleUndo) {
+          events.setRecordUndo(false);
+        }
+        try {
+          return fn();
+        } finally {
+          if (canToggleUndo) {
+            events.setRecordUndo(previous);
+          }
+        }
+      };
+    }
+  }
 }
 
 function loadScripts(window, evalScript) {
@@ -579,6 +608,66 @@ function createBlocklyRuntime(window, { name, closeDom }) {
   installHeadlessBlockShims(window);
   let workspace = null;
   let workspaceFormName = null;
+  const builtinComponentTypes = Array.isArray(window.componentTypeJson)
+    ? window.componentTypeJson.slice()
+    : [];
+  const builtinTypeNames = new Set(
+    builtinComponentTypes
+      .filter((component) => component && typeof component.name === 'string')
+      .map((component) => component.name)
+  );
+  let externalComponentTypes = [];
+
+  function normalizeExternalTypes(descriptors) {
+    if (!Array.isArray(descriptors)) {
+      return [];
+    }
+    return descriptors
+      .filter((descriptor) => descriptor && typeof descriptor === 'object')
+      .map((descriptor) => ({
+        properties: [],
+        blockProperties: [],
+        events: [],
+        methods: [],
+        ...descriptor,
+        version:
+          descriptor.version === undefined || descriptor.version === null
+            ? descriptor.version
+            : String(descriptor.version),
+        external: 'true',
+      }))
+      .filter(
+        (descriptor) =>
+          typeof descriptor.name === 'string' &&
+          descriptor.name.length > 0 &&
+          typeof descriptor.type === 'string' &&
+          descriptor.type.length > 0
+      );
+  }
+
+  function registerExternalComponents(descriptors) {
+    const nextTypes = normalizeExternalTypes(descriptors);
+    const nextNames = new Set(nextTypes.map((descriptor) => descriptor.name));
+    if (workspace && workspace.componentDb_ && workspace.componentDb_.types_) {
+      for (const previous of externalComponentTypes) {
+        if (
+          previous &&
+          !nextNames.has(previous.name) &&
+          !builtinTypeNames.has(previous.name)
+        ) {
+          delete workspace.componentDb_.types_[previous.name];
+        }
+      }
+    }
+    externalComponentTypes = nextTypes;
+    window.componentTypeJson = [...builtinComponentTypes, ...externalComponentTypes];
+    if (workspace && nextTypes.length > 0) {
+      workspace.componentDb_.populateTypes(
+        JSON.parse(JSON.stringify(nextTypes))
+      );
+    }
+    return nextTypes.length;
+  }
 
   function disposeWorkspace() {
     if (workspace) {
@@ -652,7 +741,10 @@ function createBlocklyRuntime(window, { name, closeDom }) {
       };
     }
     workspace.addWarningHandler = function addWarningHandler() {};
-    workspace.populateComponentTypes(JSON.stringify(window.componentTypeJson), {});
+    workspace.populateComponentTypes(
+      JSON.stringify([...builtinComponentTypes, ...externalComponentTypes]),
+      {}
+    );
     if (B.allWorkspaces) {
       B.allWorkspaces[formName] = workspace;
     }
@@ -840,6 +932,7 @@ function createBlocklyRuntime(window, { name, closeDom }) {
     name,
     window,
     createWorkspace: ensureWorkspace,
+    registerExternalComponents,
     hydrateComponents,
     loadBlocks,
     generateYail,

@@ -1,0 +1,171 @@
+// Pomodoro state and timer logic. The companion file is merged into
+// Screen1.ai2 automatically by `ai2cli compile`.
+
+// phase: 0 = focus, 1 = short break, 2 = long break
+var phase = 0
+var phaseLength = 1500
+var minutes = 25
+var seconds = 0
+var running = false
+var completedFocus = 0
+var cycleIndex = 1
+var status = "Ready to focus"
+
+// Refresh everything the user sees from the current timer state.
+to refresh() {
+  if seconds < 10 {
+    if minutes < 10 {
+      TimerText.Text = join("0", minutes, ":0", seconds)
+    } else {
+      TimerText.Text = join(minutes, ":0", seconds)
+    }
+  } else {
+    if minutes < 10 {
+      TimerText.Text = join("0", minutes, ":", seconds)
+    } else {
+      TimerText.Text = join(minutes, ":", seconds)
+    }
+  }
+  StatusText.Text = status
+  if phase == 0 {
+    SessionText.Text = join("Session ", cycleIndex, " of 4  ·  ", completedFocus, " completed")
+  } else if phase == 1 {
+    SessionText.Text = join("Short break  ·  ", completedFocus, " completed")
+  } else {
+    SessionText.Text = join("Long break  ·  ", completedFocus, " completed")
+  }
+  if running {
+    StartButton.Text = "Pause"
+  } else if minutes == phaseLength / 60 and seconds == 0 {
+    if phase == 0 {
+      StartButton.Text = "Start focus"
+    } else {
+      StartButton.Text = "Start break"
+    }
+  } else {
+    StartButton.Text = "Resume"
+  }
+}
+
+// Enter a phase fully reset and paused. Durations: 25 / 5 / 15 minutes.
+to setPhase(p) {
+  phase = p
+  if phase == 0 {
+    phaseLength = 1500
+    PhaseText.Text = "FOCUS"
+  } else if phase == 1 {
+    phaseLength = 300
+    PhaseText.Text = "SHORT BREAK"
+  } else {
+    phaseLength = 900
+    PhaseText.Text = "LONG BREAK"
+  }
+  minutes = phaseLength / 60
+  seconds = 0
+  running = false
+  Timer.TimerEnabled = false
+}
+
+to startRunning(message) {
+  status = message
+  running = true
+  Timer.TimerEnabled = true
+  refresh()
+}
+
+// Move to the next phase. `counted` is true only when a focus session
+// actually completed; skipping a focus session never increases the count.
+to advancePhase(counted) {
+  running = false
+  Timer.TimerEnabled = false
+  if phase == 0 {
+    if counted {
+      completedFocus = completedFocus + 1
+      call Storage.StoreValue("completedFocus", completedFocus)
+      if cycleIndex == 4 {
+        cycleIndex = 1
+        call Storage.StoreValue("cycleIndex", cycleIndex)
+        setPhase(2)
+      } else {
+        cycleIndex = cycleIndex + 1
+        call Storage.StoreValue("cycleIndex", cycleIndex)
+        setPhase(1)
+      }
+    } else {
+      setPhase(1)
+    }
+    startRunning("Break started")
+  } else {
+    setPhase(0)
+    startRunning("Focus started")
+  }
+}
+
+to finishPhase() {
+  running = false
+  Timer.TimerEnabled = false
+  call Chime.Vibrate(450)
+  call Chime.Start()
+  if phase == 0 {
+    call Notifier.ShowAlert("Focus complete - break time")
+    advancePhase(true)
+  } else {
+    call Notifier.ShowAlert("Break complete - back to focus")
+    advancePhase(false)
+  }
+}
+
+when Screen1.Initialize {
+  completedFocus = call Storage.GetValue("completedFocus", 0)
+  cycleIndex = call Storage.GetValue("cycleIndex", 1)
+  setPhase(0)
+  status = "Ready to focus"
+  refresh()
+}
+
+when StartButton.Click {
+  if running {
+    running = false
+    Timer.TimerEnabled = false
+    status = "Paused"
+  } else {
+    running = true
+    Timer.TimerEnabled = true
+    if phase == 0 {
+      status = "Focusing"
+    } else {
+      status = "On a break"
+    }
+  }
+  refresh()
+}
+
+when ResetButton.Click {
+  running = false
+  Timer.TimerEnabled = false
+  minutes = phaseLength / 60
+  seconds = 0
+  if phase == 0 {
+    status = "Ready to focus"
+  } else {
+    status = "Ready for a break"
+  }
+  refresh()
+}
+
+when SkipButton.Click {
+  advancePhase(false)
+}
+
+when Timer.Timer {
+  if seconds > 0 {
+    seconds = seconds - 1
+    refresh()
+  } else if minutes > 0 {
+    minutes = minutes - 1
+    seconds = 59
+    refresh()
+  } else {
+    finishPhase()
+  }
+}

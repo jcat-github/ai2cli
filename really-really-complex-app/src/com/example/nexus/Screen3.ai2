@@ -1,0 +1,288 @@
+// Nexus - Screen 3: Focus Studio timer with focus/break cycles.
+import "lib/core.ai2"
+
+screen Screen3(
+  Title: "Focus Studio",
+  AppName: "Really Really Complex",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FFA78BFA",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalScrollArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    spacer(18)
+    VerticalArrangement(
+      Name: "Content",
+      Width: -1092,
+      Height: -1,
+      AlignHorizontal: 1,
+      BackgroundColor: "#FF0B1220"
+    ) {
+      Label(
+        Name: "ScreenKicker",
+        Text: "NEXUS / FOCUS",
+        Width: -2,
+        FontSize: 11,
+        FontBold: true,
+        TextColor: "#FFA78BFA"
+      )
+      Label(
+        Name: "ScreenTitle",
+        Text: "Focus Studio",
+        Width: -2,
+        FontSize: 30,
+        FontBold: true,
+        TextColor: "#FFF8FAFC"
+      )
+      Label(
+        Name: "ScreenSubtitle",
+        Text: "Deep work in focused sprints.",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(16)
+      HorizontalArrangement(
+        Name: "ModeRow",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        Button(
+          Name: "ModeFocusButton",
+          Text: "Focus",
+          Width: -1029,
+          Height: 54,
+          FontSize: 13,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFA78BFA",
+          Shape: 1
+        )
+        Label(
+          Name: "ModeGap1",
+          Text: "",
+          Width: 8,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "ModeShortButton",
+          Text: "Short break",
+          Width: -1029,
+          Height: 54,
+          FontSize: 13,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FF34D399",
+          Shape: 1
+        )
+        Label(
+          Name: "ModeGap2",
+          Text: "",
+          Width: 8,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "ModeLongButton",
+          Text: "Long break",
+          Width: -1029,
+          Height: 54,
+          FontSize: 13,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFFBBF24",
+          Shape: 1
+        )
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "TimerCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(18)
+        Label(
+          Name: "PhaseLabel",
+          Text: "FOCUS SESSION",
+          Width: -2,
+          FontSize: 14,
+          FontBold: true,
+          TextColor: "#FFA78BFA"
+        )
+        spacer(4)
+        Label(
+          Name: "TimerText",
+          Text: "25:00",
+          Width: -2,
+          FontSize: 74,
+          FontBold: true,
+          FontTypeface: 3,
+          TextColor: "#FFF8FAFC"
+        )
+        Label(
+          Name: "StatusLabel",
+          Text: "Ready to focus",
+          Width: -2,
+          FontSize: 14,
+          TextColor: "#FF94A3B8"
+        )
+        spacer(16)
+        Slider(
+          Name: "TimerBar",
+          MinValue: 0,
+          MaxValue: 100,
+          NumberOfSteps: 100,
+          ThumbPosition: 0,
+          ThumbEnabled: false,
+          ColorLeft: "#FFA78BFA",
+          ColorRight: "#FF1E293B",
+          ThumbColor: "#FFA78BFA"
+        )
+        spacer(4)
+        Label(
+          Name: "ProgressLabel",
+          Text: "0% complete",
+          Width: -2,
+          FontSize: 11,
+          TextColor: "#FF64748B"
+        )
+        spacer(18)
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "SessionStatsCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(12)
+        Label(
+          Name: "FocusTodayLabel",
+          Text: "0 min focused today",
+          Width: -2,
+          FontSize: 16,
+          FontBold: true,
+          TextColor: "#FFF8FAFC"
+        )
+        Label(
+          Name: "SessionsTodayLabel",
+          Text: "0 sessions today",
+          Width: -2,
+          FontSize: 13,
+          TextColor: "#FF94A3B8"
+        )
+        spacer(12)
+      }
+      spacer(14)
+      Button(
+        Name: "StartButton",
+        Text: "Start focus",
+        Width: -2,
+        Height: 86,
+        FontSize: 22,
+        FontBold: true,
+        BackgroundColor: "#FFA78BFA",
+        TextColor: "#FF1A0F33",
+        Shape: 1
+      )
+      spacer(10)
+      HorizontalArrangement(
+        Name: "ControlRow",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        Button(
+          Name: "ResetButton",
+          Text: "Reset",
+          Width: -1044,
+          Height: 62,
+          FontSize: 15,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFE2E8F0",
+          Shape: 1
+        )
+        Label(
+          Name: "ControlGap",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        Button(
+          Name: "SkipButton",
+          Text: "Skip phase",
+          Width: -1044,
+          Height: 62,
+          FontSize: 15,
+          FontBold: true,
+          BackgroundColor: "#FF162338",
+          TextColor: "#FFE2E8F0",
+          Shape: 1
+        )
+      }
+      spacer(12)
+      Label(
+        Name: "HintLabel",
+        Text: "After four focus sessions the timer routes you to a long break. Adjust durations in Settings.",
+        Width: -2,
+        FontSize: 11,
+        TextColor: "#FF64748B"
+      )
+      spacer(16)
+      Button(
+        Name: "BackButton",
+        Text: "Back to dashboard",
+        Width: -2,
+        Height: 62,
+        FontSize: 15,
+        FontBold: true,
+        BackgroundColor: "#FF162338",
+        TextColor: "#FF38BDF8",
+        Shape: 1
+      )
+      spacer(22)
+    }
+    Clock(
+      Name: "Clock",
+      TimerEnabled: false,
+      TimerInterval: 1000,
+      TimerAlwaysFires: true
+    )
+    Player(
+      Name: "Chime",
+      Source: "chime.wav",
+      Volume: 80,
+      Loop: false,
+      PlayOnlyInForeground: false
+    )
+    Notifier(Name: "Notifier")
+    TinyDB(Name: "Storage", Namespace: "nexus")
+  }
+}

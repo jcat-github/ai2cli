@@ -1,13 +1,97 @@
 ---
 name: ai2cli
-description: Local-file MIT App Inventor workflow with the ai2cli CLI. Use when creating, inspecting, diagnosing, editing, validating, linting, live-previewing, exporting, importing, or release-building App Inventor projects (.scm, .bky, .aia) with ai2cli, including scaffolding projects/screens/assets, fixing validation/YAIL errors and semantic lint warnings, testing on an Android Companion over USB or LAN, and producing offline release APK/AAB artifacts.
+description: Local-file MIT App Inventor workflow with the ai2cli CLI. Use when creating, inspecting, diagnosing, editing, validating, linting, live-previewing, exporting, importing, or release-building App Inventor projects (.ai2, .scm, .bky, .aia, .aix) with ai2cli, including authoring modular .ai2 DSL screens and compiling them with `ai2cli compile`, scaffolding projects/screens/assets/extensions, fixing validation/YAIL errors and semantic lint warnings, multi-screen Companion preview, testing on an Android Companion over USB or LAN, and producing offline release APK/AAB artifacts.
 ---
 
 # ai2cli — local-file App Inventor workflow
 
 Run commands from the `ai2cli` repository root. The CLI entry point is `node bin/ai2cli.js`
 (installed as `ai2cli`). Use `docs/AUTHORING_GUIDE.md` for exact `.scm`/`.bky` schemas and
-templates, and `docs/COMPANION_PROTOCOL.md` for Companion/REPL protocol details.
+templates, `docs/DSL_GUIDE.md` for the modular `.ai2` DSL syntax and multi-file workflow, and
+`docs/COMPANION_PROTOCOL.md` for Companion/REPL protocol details.
+
+## Preferred: author modular `.ai2` files and run `ai2cli compile`
+
+Do not hand-edit large monolithic `.bky` XML files for new screens or substantial logic changes.
+Author small `.ai2` DSL modules instead, split a screen across as many files as is readable, and
+let `compile` generate the canonical `.scm` and `.bky`:
+
+```sh
+# Project directory: compiles every .ai2 screen under src/
+node bin/ai2cli.js compile <project-dir> --strict
+
+# Or one screen file: compiles Screen1.ai2 + any Screen1.*.ai2 companions
+node bin/ai2cli.js compile path/to/Screen1.ai2 --strict
+```
+
+- Put `.ai2` files beside the screen files under `src/<package-path>/`:
+  - `Screen1.ai2` holds the `screen Screen1(...) { ... }` layout tree (and optionally logic).
+  - `Screen1.*.ai2` files in the same directory (for example `Screen1.logic.ai2`,
+    `Screen1.ui.ai2`) are **automatically merged** as companion modules.
+  - Shared helpers can live in imported files: `import "lib/helpers.ai2"` (paths are relative
+    to the importing file; imports are transitive and circular imports are rejected).
+- `compile` merges modules, pulls exact component `$Version` values, `YaVersion`, and unique
+  deterministic `Uuid`s from vendored `simple_components.json` plus hydrated
+  `assets/external_comps/` extension descriptors, emits `.scm` + `.bky` next to the `.ai2` files,
+  and then automatically runs `validate` and `lint`. `--strict` makes lint warnings fail.
+- The DSL covers UI layout (`VerticalArrangement`, `Button`, `Label`, ..., `spacer(8)`), globals
+  (`var count = 0`), procedures (`to reset() { ... }`, `to add(a, b) -> a + b`), events
+  (`when Btn1.Click { ... }`, `when Web1.GotText(url, responseCode, responseType, responseContent)`,
+  generic `when any Web.GotText(...) { ... }`),
+  property get/set and method calls (`Display.Text = "Hi"`, `call TinyDB1.StoreValue("key", val)`),
+  component instance values (`Ball1.CollidingWith(Ball2)`), generic any-component blocks
+  (`any Label(Display).Text`, `any Label(Display).Text = "x"`, `call any Notifier(Notifier1).ShowAlert("hi")`,
+  `allComponents("Button")`),
+  expressions (`+ - * / ^`, `join(...)`, `..`, comparisons, `and`/`or`/`not`), color literals
+  (`#RRGGBB`, `#AARRGGBB`, `&HAARRGGBB`, `rgb(r, g, b)`), control flow (`if / else if / else`,
+  `for each item in list`, `for each key, value in dict`, `for i from 1 to 10 step 1`, `while`,
+  `break`, `return`), and a
+  `raw_xml """..."""` escape hatch.
+  - `openScreen("Screen2")`, `openScreenWithValue("Screen2", val)`, `getStartValue()`,
+    `closeScreen()`, `closeScreenWithValue(val)`, `closeScreenWithPlainText("bye")`,
+    `closeApplication()`, `getPlainStartText()` are supported. Screen-changing/closing and
+    `break` statements are terminal and must be last in their statement list.
+  - Lists: `[a, b, c]`, `list[i]` (1-based), `addItems`, `replaceItem`, `removeItem`,
+    `insertItem`, `appendList`, `length(list)`, `isInList`, `copyList`, `pickRandom`, `positionIn`,
+    `isList`, `sortList`, `butFirst`/`butLast`, `sliceList`, `lookupInPairs`, `joinWithSeparator`,
+    `mapList`/`filterList`/`reduceList`, `sortListBy`/`sortListKey`, `minListBy`/`maxListBy`, and
+    CSV conversion helpers.
+  - Dictionaries: `dict{"k": v}`, `d.get("k", default)`, `d.set("k", v)`, `d.remove("k")`,
+    `d.keys()`, `d.values()`, `d.hasKey("k")`, `d.size()`, `d.copy()`, `alistToDict`, `dictToAlist`,
+    `combineDicts`, `isDict`, `recursiveLookup`/`recursiveSet`, `walkTree`, `walkAll`.
+  - Text/math builtins: `split*`, `contains*`, `startsAt`, `replaceAll`, `segment`, `upcase`,
+    `downcase`, `titlecase`, `trim`, `length`, `isEmpty`, `sqrt`, `abs`, `round`, `floor`,
+    `ceil`, `sin`/`cos`/`tan`/`asin`/`acos`/`atan`, `atan2`, `min`/`max`, `modulo`,
+    `randomInt`, `randomFloat`, `formatDecimal`, `isNumber`, `multilineText`, `replaceMappings`,
+    `obfuscatedText`, `bitAnd`/`bitOr`/`bitXor`, `radiansToDegrees`/`degreesToRadians`,
+    `decToHex`/`hexToDec`/`decToBin`/`binToDec`, `numberFromRadix`, `modeOfList`, `average`,
+    `geometricMean`, `standardDeviation`, `standardError`, `splitColor`, `choose`.
+  - Procedure/background helpers: `procedureRef("name")` (`procedures_getWithName`, or dropdown form
+    with a second truthy argument), `runAfterPeriod(ms, procedureRef("name"))`, and
+    `runInBackground(procedureRef("name"), callbackRef?)`.
+- Conversion rules: `.scm` booleans become `"True"`/`"False"`, numbers become strings, and colors
+  become `&HAARRGGBB`; `.bky` booleans become `logic_boolean` (`TRUE`/`FALSE`), numbers become
+  `math_number`, and colors become a basic color block (`color_red`, ...), signed ARGB
+  `math_number`, or `color_make_color` for `rgb(...)`. `==`/`!=` and lexicographic text comparisons
+  use `text_compare`; XML fields/attributes are escaped and XML 1.0-invalid control characters are
+  rejected; literal indices below 1 or non-integers are rejected as compile errors (App Inventor
+  indexing is 1-based). UI properties are validated/coerced by descriptor type (color, boolean,
+  numeric, component reference), component nesting is validated, and declarations cannot shadow
+  reserved keywords/builtins. Void methods/procedures cannot be used in expressions;
+  value-returning calls used as statements are wrapped in `controls_eval_but_ignore`.
+- Treat `.scm` and `.bky` as **generated** when a matching `.ai2` exists: edit the `.ai2` module
+  (never edit the generated `.bky` by hand), re-run `compile`, then use `validate`, `lint`,
+  `generate-yail`, `preview`, `export`, and `build` exactly as before. The `.ai2` files are source
+  sidecars; the exported `.aia` still contains the canonical `.scm`/`.bky`/`.yail` files.
+- Read `docs/DSL_GUIDE.md` for exact syntax, merge rules, error rules, and raw XML examples, and
+  see `examples/modular-counter/` for a complete multi-file screen.
+- The official MIT App Inventor reference docs are mirrored locally for offline
+  lookup: `docs/reference/components/index.md` (component properties, events,
+  methods) and `docs/reference/blocks/index.md` (built-in blocks). Consult them
+  when writing `.ai2` UI properties, event/method calls, block semantics, or
+  `raw_xml` snippets; see `docs/reference/README.md` for source URLs and license.
+- Projects without `.ai2` files remain fully supported: edit `.scm`/`.bky` directly using
+  `docs/AUTHORING_GUIDE.md` and `ai2cli describe` as described below.
 
 ## Core Workflow Loop
 
@@ -33,11 +117,16 @@ node bin/ai2cli.js init <new-project-dir> --name <AppName> [--package <com.examp
   ```sh
   node bin/ai2cli.js add-screen SettingsScreen --root <project-dir>
   node bin/ai2cli.js add-asset ./logo.png --root <project-dir> [--name logo.png]
+  node bin/ai2cli.js add-extension ./MyExtension.aix --root <project-dir>
   ```
 
   Screen names use letters/digits/underscores starting with a letter and must not already exist;
   assets must be regular files copied under the project's `assets/` directory with a safe
   `aapt2`-compatible filename (no spaces, path separators, `..`, or leading dots).
+  `add-extension` uses the zip-slip-safe archive reader, validates the
+  `components.json`/`component.json` descriptor and `classes.jar`/`AndroidRuntime.jar` runtime
+  jar, derives the package directory from the component type, and unpacks into
+  `assets/external_comps/<package>/`.
 - Inspect a project or one screen quickly without reading raw JSON/XML:
 
   ```sh
@@ -98,16 +187,25 @@ build=../build
 
 ### 2. Look up exact schemas before writing `.scm` or `.bky`
 
+For new screens or logic changes, prefer modular `.ai2` files + `ai2cli compile` (see above and
+`docs/DSL_GUIDE.md`). `compile` derives versions, events, methods, and properties from the same
+descriptors as the commands below, so you rarely need to hand-write `.bky` mutations. When editing
+`.scm`/`.bky` directly, look up exact schemas first:
+
 ```sh
 node bin/ai2cli.js describe
 node bin/ai2cli.js describe Form
 node bin/ai2cli.js describe Button
 node bin/ai2cli.js describe Clock
+node bin/ai2cli.js describe MyExtension --root <project-dir>
 ```
 
 Use the names, `$Version` numbers, properties, events, methods, and mutation snippets printed by
 `describe` (or read `docs/AUTHORING_GUIDE.md` for complete verified templates). Never guess
-component versions or copy stale `$Version` values from older fixtures.
+component versions or copy stale `$Version` values from older fixtures. With `--root
+<project-dir>`, externally installed components under `assets/external_comps` are hydrated and
+listed/described alongside built-in components; `validate`, `lint`, `tree`, and `generate-yail`
+automatically hydrate those descriptors for project directories too.
 
 ### 3. Validate after every edit
 
@@ -204,7 +302,27 @@ node bin/ai2cli.js preview <project-dir> --lan --code ABCDEF --port 8000 > /tmp/
 
 Other preview flags: `--port <n>` (default 8000), `--no-watch` (disable live reload),
 `--no-push` (serve without pushing to a Companion), `--companion-url <u>` (default
-`127.0.0.1:8001`), `--runtime <mode>`, and `--verbose`.
+`127.0.0.1:8001`), `--screen <ScreenName>` (default: main screen from
+`youngandroidproject/project.properties`), `--runtime <mode>`, and `--verbose`.
+
+Multi-screen preview:
+
+- The bridge watches all `src/**/*.scm` and `src/**/*.bky` files, so edits on the active screen
+  (or any screen) regenerate that screen's `--repl` YAIL and push `(clear-current-form)` plus the
+  new YAIL without restarting the bridge.
+- Switch the active screen with the local control endpoint:
+
+  ```sh
+  curl -s -X POST http://127.0.0.1:<port>/preview/screen \
+    -H 'Content-Type: application/json' -d '{"screen":"Screen2"}'
+  ```
+
+  Invalid names return `400`, unknown screens `404`; `/preview/state` exposes the active
+  `screen`, `screens`, `formName`, and `packageName`.
+- Companion `/_values` return values `pushScreen` (with `screen`) and `popScreen` are monitored;
+  the bridge follows the screen stack and pushes the target screen's YAIL automatically.
+- When `assets/external_comps/**` is present, assets are uploaded first, then the bridge calls
+  `/_extensions` with the extension packages before pushing `/_newblocks`.
 
 **Preview is a long-running server — do not wait for its job output**
 
@@ -296,6 +414,39 @@ node bin/ai2cli.js import <file.aia> --out <new-project-dir>
     release/final verification, not per-change iterations.
 
 ## Critical Rules & Gotchas
+
+### `.ai2` DSL
+
+- Author `.ai2` modules beside the screen under `src/<package-path>/`; keep `.scm`/`.bky` as the
+  canonical output consumed by `validate`, `lint`, `preview`, `export`, and `build`.
+- `Screen1.*.ai2` companion files merge automatically with `Screen1.ai2`; `import "relative/path.ai2"`
+  merges shared modules transitively. Duplicate globals/procedures/events/components and circular
+  imports fail with file/line errors.
+- After changing `.ai2`, run `node bin/ai2cli.js compile <project-dir | file.ai2> --strict`. `compile`
+  itself runs `validate` + `lint`; fix compile/validation warnings before previewing or building.
+- Never edit generated `.scm`/`.bky` files when a corresponding `.ai2` source exists; edit the
+  `.ai2` file and recompile so changes are not lost. Use `raw_xml """..."""` for specialized
+  blocks not covered by DSL syntax; see `docs/DSL_GUIDE.md`.
+- Component coverage is metadata-driven: all 107 descriptors in `simple_components.json` (including
+  non-visible components and nested container trees) plus hydrated `assets/external_comps/` `.aix`
+  descriptors are validated and emitted with exact `$Version`. Unknown component types,
+  properties, events, methods, wrong argument counts, void-vs-value misuse, undeclared variables,
+  duplicate property keys, and literal 0/negative indices fail with file/line errors.
+- `.scm` vs `.bky` serialization is strict: `.scm` uses `"True"`/`"False"`, decimal strings, and
+  `&HAARRGGBB` for `#RRGGBB`/`#AARRGGBB`/`&HAARRGGBB`/`rgb(...)` (quoted color strings are
+  converted on color-typed properties); `.bky` uses `logic_boolean`, `math_number`, basic color
+  blocks / signed ARGB numeric colors / `color_make_color`, `text_compare` for text equality and
+  ordering, and XML-escaped fields/attributes. Global variable references get the `global ` prefix;
+  procedure/event/loop variables remain unprefixed. UI property values, component-typed property
+  references, and container/child nesting are validated by descriptor metadata; invalid nesting,
+  read-only/invisible/write-only properties, and XML control characters fail with file/line errors.
+- Terminal statements (`openScreen*`, `closeScreen*`, `closeApplication`, `break`) must be the
+  final statement in their block, and `break` is valid only inside loops; value-returning component
+  methods and procedures used as standalone statements are wrapped in `controls_eval_but_ignore`,
+  while void methods/procedures in expressions are compile errors.
+- DSL compiler implementation is modular under `src/dsl/` (`lexer`, `parser`, `scm-emitter`,
+  `bky-emitter`, `builtins`, `shared`, `registry`, `index`); `src/dsl.js` remains a
+  backward-compatible barrel export.
 
 ### `.scm` format
 
@@ -429,6 +580,11 @@ node bin/ai2cli.js import <file.aia> --out <new-project-dir>
   Companion status, last push) and Companion return values (`/_newblocks`, `/_values`) before
   claiming the UI or logic works. Fix validation/runtime errors and let live reload or a fresh
   `preview` push the next valid form.
+- For multi-screen apps, verify `screen`/`formName` in `/preview/state` after navigation or a
+  `POST /preview/screen` switch, and confirm the Companion received a push containing the target
+  screen's components. External extension packages must be present under
+  `assets/external_comps/<package>/` and acknowledged by `/_extensions` before the first form
+  push.
 
 ### Errors, setup, and safety
 

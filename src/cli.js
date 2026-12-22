@@ -14,6 +14,8 @@ const { findComponent, formatComponentList, formatComponentDescriptor } = requir
 const { buildProject } = require('./build');
 const { initProject, addScreen, addAsset } = require('./scaffold');
 const { inspectTarget, runDoctor } = require('./inspect');
+const { addExtension, loadExternalComponents } = require('./extensions');
+const { compileTarget } = require('./dsl');
 
 const VERSION = require('../package.json').version;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'vendor']);
@@ -26,6 +28,8 @@ function usage() {
     '  ai2cli init <dir> --name <AppName> [--package <com.example.app>]',
     '  ai2cli add-screen <ScreenName> --root <project>',
     '  ai2cli add-asset <file> --root <project> [--name <targetName>]',
+    '  ai2cli add-extension <file.aix> --root <project>',
+    '  ai2cli compile <project-dir | file.ai2> [options]  (compile .ai2 DSL to .scm/.bky)',
     '  ai2cli tree <project-dir | .scm> [options]        (alias: inspect)',
     '  ai2cli doctor [options]                           (read-only environment check)',
     '  ai2cli generate-yail <target> [options]',
@@ -35,7 +39,7 @@ function usage() {
     '  ai2cli lint <project-dir | .scm> [--strict] [--json]',
     '  ai2cli export <project-dir> [--out <file.aia>] [--no-yail] [options]',
     '  ai2cli import <file.aia> --out <project-dir> [options]',
-    '  ai2cli describe [ComponentName]                    (list components or show metadata/templates)',
+    '  ai2cli describe [ComponentName] [--root <project>] (list components or show metadata/templates)',
     '  ai2cli build <project-dir | .aia> [--apk | --aab] [--out <file>] [options]',
     '',
     'Target can be:',
@@ -102,6 +106,7 @@ function parseArgs(argv) {
   const opts = {
     runtime: 'auto',
     screen: 'Screen1',
+    screenExplicit: false,
     forRepl: false,
     verbose: false,
     lan: false,
@@ -136,6 +141,7 @@ function parseArgs(argv) {
         break;
       case '--screen':
         opts.screen = need(arg, argv[++i]);
+        opts.screenExplicit = true;
         break;
       case '--root':
         opts.root = need(arg, argv[++i]);
@@ -351,6 +357,47 @@ function findProjectProperties(scmPath) {
   return null;
 }
 
+function findProjectPropertiesFromDir(startDir) {
+  let dir = path.resolve(startDir);
+  for (let i = 0; i < 12; i++) {
+    for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
+      const candidate = path.join(dir, rel);
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      } catch (_) {
+        // Try the next candidate.
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return null;
+}
+
+function resolveProjectLayout(propertiesFile) {
+  if (!propertiesFile) {
+    return { projectRoot: null, sourceDir: null, assetsDir: null };
+  }
+  const propsDir = path.dirname(propertiesFile);
+  const standard =
+    path.basename(propsDir) === 'youngandroidproject' &&
+    path.basename(propertiesFile) === 'project.properties';
+  const projectRoot = standard ? path.dirname(propsDir) : propsDir;
+  const props = readJavaProperties(propertiesFile);
+  const sourceRel = props.source || (standard ? '../src' : 'src');
+  const assetsRel = props.assets || (standard ? '../assets' : 'assets');
+  return {
+    projectRoot,
+    sourceDir: path.resolve(propsDir, sourceRel),
+    assetsDir: path.resolve(propsDir, assetsRel),
+  };
+}
+
 function resolveAssetsDir(scmPath, propertiesFile) {
   if (propertiesFile) {
     const props = readJavaProperties(propertiesFile);
@@ -437,6 +484,12 @@ async function main(argv) {
   if (command === 'add-asset') {
     return runAddAsset(target, opts);
   }
+  if (command === 'add-extension') {
+    return runAddExtension(target, opts);
+  }
+  if (command === 'compile') {
+    return runCompile(target, opts);
+  }
   if (command === 'tree' || command === 'inspect') {
     return runTree(target, opts);
   }
@@ -459,7 +512,7 @@ async function main(argv) {
     return runImport(target, opts);
   }
   if (command === 'describe') {
-    return runDescribe(target);
+    return runDescribe(target, opts);
   }
   if (command === 'build') {
     return runBuild(target, opts);
@@ -551,6 +604,23 @@ function runAddAsset(file, opts) {
   });
   console.log(`Added asset ${result.name} to ${result.targetPath}`);
   console.log(`  bytes: ${result.bytes}`);
+  return 0;
+}
+
+function runAddExtension(file, opts) {
+  if (!file) {
+    throw new Error('add-extension requires a .aix file');
+  }
+  if (!opts.root) {
+    throw new Error('add-extension requires --root <project>');
+  }
+  const result = addExtension({ root: opts.root, file });
+  console.log(`Added extension ${result.package} to ${result.targetDir}`);
+  for (const component of result.components) {
+    console.log(`  component: ${component.name} ($Version ${component.version})`);
+    console.log(`  type: ${component.type}`);
+  }
+  console.log(`  files: ${result.files.length}`);
   return 0;
 }
 
@@ -676,6 +746,56 @@ function runLint(target, opts) {
   return failed ? 1 : 0;
 }
 
+async function runCompile(target, opts) {
+  if (!target) {
+    throw new Error('compile requires a project directory or .ai2 file');
+  }
+  const result = await compileTarget(target, {
+    strict: opts.strict,
+    runtime: opts.runtime,
+    verbose: opts.verbose,
+    packageName: opts.packageName,
+  });
+  console.log(`Compiled ${result.screens.length} screen(s) from .ai2`);
+  const displayBase = result.projectDir || path.dirname(result.screens[0].scmPath);
+  for (const screen of result.screens) {
+    console.log(`  screen ${screen.screenName}:`);
+    console.log(`    scm: ${screen.scmPath}`);
+    console.log(`    bky: ${screen.bkyPath}`);
+    console.log(
+      `    modules (${screen.modules.length}): ` +
+        screen.modules
+          .map((file) => {
+            const rel = path.relative(displayBase, file);
+            return rel && !rel.startsWith('..' + path.sep) && rel !== '..' ? rel : file;
+          })
+          .join(', ')
+    );
+  }
+  printValidationReport(result.validation);
+  const lint = result.lint;
+  const lintFailed = lint.errors.length > 0 || (opts.strict && lint.warnings.length > 0);
+  const scopeLabel = lint.scope === 'screen' ? 'screen' : 'project';
+  if (lint.errors.length > 0) {
+    console.log(`Lint FAILED: ${lint.target} (${scopeLabel})`);
+  } else if (lint.warnings.length > 0) {
+    const label = opts.strict ? 'Lint FAILED (strict warnings)' : 'Lint warnings';
+    console.log(
+      `${label}: ${lint.target} (${lint.warnings.length} warning(s), ` +
+        `${lint.screens.length} screen(s))`
+    );
+  } else {
+    console.log(`Lint OK: ${lint.target} (${scopeLabel}, ${lint.screens.length} screen(s))`);
+  }
+  for (const issue of lint.warnings) {
+    console.log(`  warning: ${formatIssue(issue)}`);
+  }
+  for (const error of lint.errors) {
+    console.error(`  error: ${error}`);
+  }
+  return result.ok && !lintFailed ? 0 : 1;
+}
+
 async function runExport(target, opts) {
   if (!target) {
     throw new Error('export requires a project directory');
@@ -750,12 +870,14 @@ async function runBuild(target, opts) {
   return 0;
 }
 
-function runDescribe(name) {
+function runDescribe(name, opts = {}) {
+  const root = opts.root ? path.resolve(opts.root) : null;
+  const external = root ? loadExternalComponents(root) : { components: [] };
   if (!name) {
-    console.log(formatComponentList());
+    console.log(formatComponentList(external.components));
     return 0;
   }
-  const component = findComponent(name);
+  const component = findComponent(name, external.components);
   if (!component) {
     throw new Error(
       `Unknown component: ${name}. Run "ai2cli describe" to list available components.`
@@ -766,16 +888,72 @@ function runDescribe(name) {
 }
 
 async function runPreview(target, opts) {
-  const { scmPath } = resolveTarget(target, opts);
+  // Determine the project properties before resolving the target so preview
+  // defaults to the main screen from project.properties (not always Screen1).
+  let baseDir = null;
+  if (target) {
+    const absoluteTarget = path.resolve(target);
+    if (fs.existsSync(absoluteTarget)) {
+      const stat = fs.statSync(absoluteTarget);
+      baseDir = stat.isDirectory() ? absoluteTarget : path.dirname(absoluteTarget);
+    }
+  }
+  if (!baseDir && opts.root) {
+    baseDir = path.resolve(opts.root);
+  }
+  if (!baseDir) {
+    baseDir = process.cwd();
+  }
+  const propsForPreview = findProjectPropertiesFromDir(baseDir);
+  const previewProps = propsForPreview ? readJavaProperties(propsForPreview) : {};
+  let mainScreenName = null;
+  let packagePrefix = null;
+  if (previewProps.main && previewProps.main.includes('.')) {
+    const lastDot = previewProps.main.lastIndexOf('.');
+    packagePrefix = previewProps.main.slice(0, lastDot);
+    mainScreenName = previewProps.main.slice(lastDot + 1);
+  }
+
+  let selectedScreen = opts.screen;
+  if (!opts.screenExplicit && target) {
+    const absoluteTarget = path.resolve(target);
+    if (fs.existsSync(absoluteTarget)) {
+      if (fs.statSync(absoluteTarget).isFile() && /\.scm$/i.test(absoluteTarget)) {
+        selectedScreen = path.basename(absoluteTarget, path.extname(absoluteTarget));
+      }
+    } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !target.includes(path.sep)) {
+      selectedScreen = target;
+    }
+  }
+  if (!opts.screenExplicit && !selectedScreen) {
+    selectedScreen = mainScreenName || 'Screen1';
+  }
+  if (!opts.screenExplicit && selectedScreen === 'Screen1' && mainScreenName) {
+    selectedScreen = mainScreenName;
+  }
+  const targetOpts = { ...opts, screen: selectedScreen };
+  const { scmPath } = resolveTarget(target, targetOpts);
   const bkyPath = opts.bky
     ? path.resolve(opts.bky)
     : scmPath.replace(/\.scm$/i, '.bky');
   if (!fs.existsSync(bkyPath)) {
     throw new Error(`Blocks file not found: ${bkyPath}. Pass --bky <path>.`);
   }
-  const packageName = resolvePackageName(scmPath, opts);
+  const screenName = path.basename(scmPath, path.extname(scmPath));
+  let packageName;
+  if (opts.packageName) {
+    packageName = opts.packageName;
+  } else if (previewProps.main) {
+    packageName =
+      mainScreenName === screenName
+        ? previewProps.main
+        : `${packagePrefix}.${screenName}`;
+  } else {
+    packageName = resolvePackageName(scmPath, opts);
+  }
   const propertiesFile = findProjectProperties(scmPath);
   const assetsDir = resolveAssetsDir(scmPath, propertiesFile);
+  const layout = resolveProjectLayout(propertiesFile);
   let projectId = packageName;
   if (propertiesFile) {
     const props = readJavaProperties(propertiesFile);
@@ -789,6 +967,11 @@ async function runPreview(target, opts) {
     bkyPath,
     packageName,
     assetsDir,
+    projectRoot: layout.projectRoot,
+    sourceDir: layout.sourceDir,
+    screen: screenName,
+    mainScreenName: mainScreenName || screenName,
+    packagePrefix: packagePrefix || (packageName.includes('.') ? packageName.slice(0, packageName.lastIndexOf('.')) : packageName),
     projectId,
     runtime: opts.runtime,
     verbose: opts.verbose,
@@ -837,6 +1020,12 @@ async function runPreview(target, opts) {
   }
   console.log(`  YAIL:  ${bridge.url}/preview/yail (revision ${bridge.state.revision})`);
   console.log(`  State: ${bridge.url}/preview/state`);
+  console.log(
+    `  Screen: ${bridge.screen}` +
+      (bridge.state.screens && bridge.state.screens.length > 1
+        ? ` (available: ${bridge.state.screens.join(', ')})`
+        : '')
+  );
   if (bridge.companion) {
     console.log(
       `  Companion target: ${bridge.companion.url} ` +

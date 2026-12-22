@@ -1,0 +1,33 @@
+// Companion module: automatically merged with Screen1.ai2 because it shares
+// the "Screen1." filename prefix in the same directory. No import needed.
+var count = 0
+
+to refresh() {
+  if count == 0 {
+    Display.Text = "Count: 0"
+  } else if count > 5 {
+    Display.Text = join("Count: ", count, " (high)")
+  } else {
+    Display.Text = join("Count: ", count)
+  }
+  call Storage.StoreValue("count", count)
+}
+
+to reset() {
+  count = 0
+  refresh()
+}
+
+when Screen1.Initialize {
+  count = call Storage.GetValue("count", 0)
+  refresh()
+}
+
+when AddButton.Click {
+  count = increment(count)
+  refresh()
+}
+
+when ResetButton.Click {
+  reset()
+}

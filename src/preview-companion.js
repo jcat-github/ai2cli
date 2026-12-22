@@ -7,6 +7,7 @@ const crypto = require('crypto');
 const { spawnSync } = require('child_process');
 const { createYailSession } = require('./generate');
 const { parseScm } = require('./scm');
+const { loadExternalComponents, findProjectRootForScm } = require('./extensions');
 
 const DEFAULT_PORT = 8000;
 const COMPANION_PACKAGE = 'edu.mit.appinventor.aicompanion3';
@@ -217,6 +218,79 @@ function defaultAssetsDir(scmPath) {
   return path.join(path.dirname(scmPath), 'assets');
 }
 
+function defaultSourceDir(scmPath) {
+  const propsFile = findProjectProperties(scmPath);
+  if (propsFile) {
+    const props = parseSimpleProperties(propsFile);
+    if (props.source) {
+      return path.resolve(path.dirname(propsFile), props.source);
+    }
+    const standard = path.basename(path.dirname(propsFile)) === 'youngandroidproject';
+    return path.resolve(path.dirname(propsFile), standard ? '../src' : 'src');
+  }
+  let dir = path.dirname(scmPath);
+  for (let i = 0; i < 12; i++) {
+    const candidate = path.join(dir, 'src');
+    try {
+      if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
+        return candidate;
+      }
+    } catch (_) {
+      // ignore
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      break;
+    }
+    dir = parent;
+  }
+  return null;
+}
+
+function listProjectScreens(sourceDir) {
+  const screens = [];
+  if (!sourceDir || !fs.existsSync(sourceDir)) {
+    return screens;
+  }
+  const walk = (dir) => {
+    let entries;
+    try {
+      entries = fs.readdirSync(dir, { withFileTypes: true });
+    } catch (_) {
+      return;
+    }
+    for (const entry of entries) {
+      const full = path.join(dir, entry.name);
+      if (entry.isSymbolicLink()) {
+        continue;
+      }
+      if (entry.isDirectory()) {
+        walk(full);
+      } else if (entry.isFile() && /\.scm$/i.test(entry.name)) {
+        const name = path.basename(entry.name, path.extname(entry.name));
+        if (!screens.some((item) => item.name === name)) {
+          screens.push({
+            name,
+            scmPath: full,
+            bkyPath: full.replace(/\.scm$/i, '.bky'),
+          });
+        }
+      }
+    }
+  };
+  walk(sourceDir);
+  screens.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  return screens;
+}
+
+function findScreenFiles(sourceDir, screenName) {
+  if (typeof screenName !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(screenName)) {
+    return null;
+  }
+  const matches = listProjectScreens(sourceDir).filter((screen) => screen.name === screenName);
+  return matches.length === 1 ? matches[0] : null;
+}
+
 async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
@@ -263,6 +337,60 @@ async function putAsset(baseUrl, relativeName, bytes, timeoutMs = 10000) {
   if (!res.ok || text.trim() !== 'OK') {
     throw new Error(`Asset upload failed for ${relativeName}: HTTP ${res.status} ${text.trim()}`);
   }
+}
+
+function extensionResponseOk(text) {
+  const trimmed = String(text || '').trim();
+  if (trimmed === 'OK') {
+    return true;
+  }
+  try {
+    const json = JSON.parse(trimmed);
+    return Boolean(json && (json.status === 'OK' || json.ok === true));
+  } catch (_) {
+    return false;
+  }
+}
+
+/**
+ * Ask the Companion to load external components. The bridge sends the
+ * comma-separated extension type list requested by the local CLI contract
+ * first; AppInvHTTPD's processLoadExtensionsRequest expects a JSON array of
+ * extension package names, so if the Companion rejects the comma form we retry
+ * with the upstream JSON array encoding of the package names.
+ */
+async function loadCompanionExtensions(
+  baseUrl,
+  extensionNames,
+  { fallbackNames = extensionNames, timeoutMs = 8000 } = {}
+) {
+  const base = baseUrl.replace(/\/+$/, '');
+  const names = Array.isArray(extensionNames) ? extensionNames.filter(Boolean) : [];
+  if (names.length === 0) {
+    return;
+  }
+  const attempt = async (value) => {
+    const url = `${base}/_extensions?extensions=${encodeURIComponent(value)}`;
+    const res = await fetchWithTimeout(url, { method: 'GET' }, timeoutMs);
+    const text = await res.text();
+    return { ok: res.ok && extensionResponseOk(text), status: res.status, text: text.trim() };
+  };
+  const result = await attempt(names.join(','));
+  if (result.ok) {
+    return;
+  }
+  const fallback = await attempt(
+    JSON.stringify(
+      Array.isArray(fallbackNames) && fallbackNames.length > 0 ? fallbackNames : names
+    )
+  );
+  if (fallback.ok) {
+    return;
+  }
+  throw new Error(
+    `Companion /_extensions failed for ${names.join(',')}: ` +
+      `HTTP ${fallback.status} ${fallback.text || result.text || 'no response'}`
+  );
 }
 
 async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
@@ -472,6 +600,17 @@ class PreviewBridge {
     this.scmPath = path.resolve(options.scmPath);
     this.bkyPath = path.resolve(options.bkyPath);
     this.packageName = options.packageName;
+    this.screen = options.screen || path.basename(this.scmPath, path.extname(this.scmPath));
+    this.mainScreenName = options.mainScreenName || this.screen;
+    const lastDot = this.packageName.lastIndexOf('.');
+    this.packagePrefix =
+      options.packagePrefix || (lastDot > 0 ? this.packageName.slice(0, lastDot) : this.packageName);
+    this.projectRoot = options.projectRoot
+      ? path.resolve(options.projectRoot)
+      : findProjectRootForScm(this.scmPath);
+    this.sourceDir = options.sourceDir
+      ? path.resolve(options.sourceDir)
+      : defaultSourceDir(this.scmPath);
     this.runtime = options.runtime || 'auto';
     this.verbose = Boolean(options.verbose);
     this.log = typeof options.log === 'function' ? options.log : (msg) => console.log(msg);
@@ -514,6 +653,11 @@ class PreviewBridge {
     this._pollGeneration = 0;
     this._pushRetryAttempts = 0;
     this._yailSession = null;
+    this._screenHistory = [];
+    this._companionSwitchChain = Promise.resolve();
+    this.externalInfo = { components: [], packages: [], errors: [] };
+    this.externalComponents = [];
+    this.externalPackages = [];
 
     this.state = {
       ok: true,
@@ -522,6 +666,8 @@ class PreviewBridge {
       generatedAt: null,
       generationError: null,
       formName: null,
+      screen: this.screen,
+      screens: listProjectScreens(this.sourceDir).map((screen) => screen.name),
       packageName: this.packageName,
       yaVersion: null,
       yailBytes: 0,
@@ -533,9 +679,48 @@ class PreviewBridge {
       companion: null,
       companionRegistration: null,
       lastPush: null,
-      watcher: { enabled: this.watchEnabled, scmPath: this.scmPath, bkyPath: this.bkyPath, assetsDir: this.assetsDir },
+      externalComponents: [],
+      watcher: {
+        enabled: this.watchEnabled,
+        scmPath: this.scmPath,
+        bkyPath: this.bkyPath,
+        sourceDir: this.sourceDir,
+        screen: this.screen,
+        assetsDir: this.assetsDir,
+      },
       usb: null,
     };
+    this._refreshExternalComponents();
+  }
+
+  _refreshExternalComponents() {
+    const projectRoot =
+      this.projectRoot ||
+      (this.assetsDir ? path.dirname(path.dirname(this.assetsDir)) : null);
+    if (!projectRoot) {
+      return;
+    }
+    try {
+      const info = loadExternalComponents(projectRoot, { assetsDir: this.assetsDir });
+      this.externalInfo = info;
+      this.externalComponents = info.components || [];
+      this.externalPackages = (info.packages || []).map((pkg) => pkg.name);
+      if (this.state) {
+        this.state.externalComponents = this.externalComponents.map((component) => ({
+          name: component.name,
+          type: component.type,
+          version: component.version,
+          package: component.packageDir || component.packageName || null,
+        }));
+      }
+      if (info.errors.length > 0) {
+        for (const error of info.errors) {
+          this._log(`extension warning: ${error}`);
+        }
+      }
+    } catch (err) {
+      this._log(`extension discovery failed: ${err && err.message ? err.message : String(err)}`);
+    }
   }
 
   _log(message) {
@@ -591,6 +776,7 @@ class PreviewBridge {
   }
 
   async _rebuildInternal(isInitial) {
+    this._refreshExternalComponents();
     let result;
     try {
       result = await this._doBuild();
@@ -627,6 +813,17 @@ class PreviewBridge {
     } catch (_) {
       // generateYail already validated the .scm; this is only metadata enrichment.
     }
+    this.state.screen = this.screen;
+    this.state.screens = listProjectScreens(this.sourceDir).map((screen) => screen.name);
+    this.state.packageName = this.packageName;
+    this.state.watcher = {
+      ...this.state.watcher,
+      scmPath: this.scmPath,
+      bkyPath: this.bkyPath,
+      sourceDir: this.sourceDir,
+      screen: this.screen,
+      assetsDir: this.assetsDir,
+    };
     if (this.watchEnabled) {
       this._attachAssetWatcher();
     }
@@ -635,7 +832,7 @@ class PreviewBridge {
     this.state.stateSeq++;
     this._notify();
     this._log(
-      `revision ${this.state.revision}: ${this.state.yailBytes} bytes YAIL, ` +
+      `revision ${this.state.revision} [${this.screen}]: ${this.state.yailBytes} bytes YAIL, ` +
         `${this.assets.length} asset(s)`
     );
     return true;
@@ -664,6 +861,92 @@ class PreviewBridge {
       this._buildChain = null;
     });
     return this._buildChain;
+  }
+
+  async switchScreen(screenName, options = {}) {
+    if (
+      typeof screenName !== 'string' ||
+      !/^[A-Za-z][A-Za-z0-9_]*$/.test(screenName)
+    ) {
+      const err = new Error(`Invalid screen name: ${JSON.stringify(screenName)}`);
+      err.statusCode = 400;
+      throw err;
+    }
+    const files = findScreenFiles(this.sourceDir, screenName);
+    if (!files) {
+      const err = new Error(`Screen not found: ${screenName}`);
+      err.statusCode = 404;
+      throw err;
+    }
+    const previous = {
+      screen: this.screen,
+      scmPath: this.scmPath,
+      bkyPath: this.bkyPath,
+      packageName: this.packageName,
+    };
+    const changed = previous.screen !== screenName;
+    if (changed) {
+      if (options.skipHistory !== true) {
+        this._screenHistory.push(previous);
+      }
+      this.screen = screenName;
+      this.scmPath = path.resolve(files.scmPath);
+      this.bkyPath = path.resolve(files.bkyPath);
+      this.packageName = this.packagePrefix
+        ? `${this.packagePrefix}.${screenName}`
+        : this.packageName;
+      this.state.screen = screenName;
+      this.state.packageName = this.packageName;
+      this.state.watcher = {
+        ...this.state.watcher,
+        scmPath: this.scmPath,
+        bkyPath: this.bkyPath,
+        screen: screenName,
+      };
+      this._refreshExternalComponents();
+      this._log(`switching screen to ${screenName}`);
+      const ok = await this.rebuild();
+      return { ok, screen: screenName, changed: true };
+    }
+    if (options.force === true) {
+      const ok = await this.rebuild();
+      return { ok, screen: screenName, changed: false };
+    }
+    return { ok: this.state.ok, screen: screenName, changed: false };
+  }
+
+  _enqueueCompanionScreenSwitch(screenName, { pop = false } = {}) {
+    const run = async () => {
+      if (this._stopped) {
+        return;
+      }
+      if (pop) {
+        const previous = this._screenHistory.pop();
+        if (!previous) {
+          this._log('Companion requested popScreen but there is no previous screen in history');
+          return;
+        }
+        if (!findScreenFiles(this.sourceDir, previous.screen)) {
+          this._log(`Companion popScreen target not found: ${previous.screen}`);
+          return;
+        }
+        await this.switchScreen(previous.screen, { skipHistory: true });
+        return;
+      }
+      if (!screenName || screenName === this.screen) {
+        return;
+      }
+      if (!findScreenFiles(this.sourceDir, screenName)) {
+        this._log(`Companion requested unknown screen: ${screenName}`);
+        return;
+      }
+      await this.switchScreen(screenName);
+    };
+    this._companionSwitchChain = this._companionSwitchChain
+      .then(run, run)
+      .catch((err) => {
+        this._log(`screen switch failed: ${err && err.message ? err.message : String(err)}`);
+      });
   }
 
   _notify() {
@@ -716,6 +999,19 @@ class PreviewBridge {
             }`
           );
           break;
+        case 'pushScreen':
+          this._log(`[companion] pushScreen ${entry.screen || '?'}`);
+          if (entry.screen) {
+            this._enqueueCompanionScreenSwitch(entry.screen);
+          }
+          break;
+        case 'popScreen':
+          this._log('[companion] popScreen');
+          this._enqueueCompanionScreenSwitch(null, { pop: true });
+          break;
+        case 'extensionsLoaded':
+          this._log('[companion] external components loaded');
+          break;
         default:
           break;
       }
@@ -741,6 +1037,7 @@ class PreviewBridge {
       fqcn: null,
       lastError: null,
       pushedAssets: new Map(),
+      extensionsSignature: null,
     };
     this.state.companion = {
       url: normalizedUrl,
@@ -773,6 +1070,7 @@ class PreviewBridge {
     if (reset) {
       companion.macrosSent = false;
       companion.pushedAssets.clear();
+      companion.extensionsSignature = null;
     }
     this.state.companion = {
       url: companion.url,
@@ -861,6 +1159,36 @@ class PreviewBridge {
       await putAsset(c.url, asset.name, bytes);
       c.pushedAssets.set(asset.name, marker);
       assetsPushed++;
+    }
+
+    if (this.externalPackages.length > 0) {
+      const externalAssets = this.assets.filter((asset) =>
+        asset.name.startsWith('external_comps/')
+      );
+      const signature = JSON.stringify({
+        packages: this.externalPackages,
+        files: externalAssets.map(
+          (asset) => `${asset.name}:${asset.size}:${asset.mtimeMs}`
+        ),
+      });
+      if (c.extensionsSignature !== signature) {
+        const extensionTypes = [
+          ...new Set(
+            this.externalComponents
+              .map((component) => component.type)
+              .filter((type) => typeof type === 'string' && type.length > 0)
+          ),
+        ];
+        await loadCompanionExtensions(
+          c.url,
+          extensionTypes.length > 0 ? extensionTypes : this.externalPackages,
+          { fallbackNames: this.externalPackages }
+        );
+        c.extensionsSignature = signature;
+        this._log(
+          `loaded ${this.externalPackages.length} external component package(s) on Companion`
+        );
+      }
     }
 
     let code = this.yail;
@@ -1057,6 +1385,50 @@ class PreviewBridge {
     }
   }
 
+  _watchSourceTree() {
+    if (!this.sourceDir) {
+      return 0;
+    }
+    if (!this._sourceWatcherDirs) {
+      this._sourceWatcherDirs = new Map();
+    }
+    const scan = (dir) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (_) {
+        return;
+      }
+      if (!this._sourceWatcherDirs.has(dir)) {
+        try {
+          const watcher = fs.watch(dir, (eventType, changed) => {
+            const name = changed ? String(changed) : '';
+            if (!name || /\.(scm|bky)$/i.test(name)) {
+              this._triggerChange();
+            }
+            if (!name || eventType === 'rename') {
+              this._watchSourceTree();
+            }
+          });
+          watcher.on('error', () => {
+            this._sourceWatcherDirs.delete(dir);
+          });
+          this._watchers.push(watcher);
+          this._sourceWatcherDirs.set(dir, watcher);
+        } catch (_) {
+          return;
+        }
+      }
+      for (const entry of entries) {
+        if (entry.isDirectory() && !entry.isSymbolicLink()) {
+          scan(path.join(dir, entry.name));
+        }
+      }
+    };
+    scan(this.sourceDir);
+    return this._sourceWatcherDirs.size;
+  }
+
   _startWatcher() {
     if (!this.watchEnabled) {
       return;
@@ -1075,8 +1447,11 @@ class PreviewBridge {
         // Directory watching may be unavailable; the other watches still work.
       }
     };
-    addFileWatch(path.dirname(this.scmPath), path.basename(this.scmPath));
-    addFileWatch(path.dirname(this.bkyPath), path.basename(this.bkyPath));
+    const sourceWatcherCount = this._watchSourceTree();
+    if (sourceWatcherCount === 0) {
+      addFileWatch(path.dirname(this.scmPath), path.basename(this.scmPath));
+      addFileWatch(path.dirname(this.bkyPath), path.basename(this.bkyPath));
+    }
     this._attachAssetWatcher();
 
     // If the assets directory does not exist yet, watch its parent so creating
@@ -1096,8 +1471,11 @@ class PreviewBridge {
       }
     }
     this._log(
-      `watching ${path.basename(this.scmPath)}, ${path.basename(this.bkyPath)}` +
-        (this._assetWatcher ? `, and ${this.assetsDir}` : '')
+      sourceWatcherCount > 0
+        ? `watching ${this.sourceDir} (${sourceWatcherCount} dir(s), all .scm/.bky screens)` +
+            (this._assetWatcher ? `, and ${this.assetsDir}` : '')
+        : `watching ${path.basename(this.scmPath)}, ${path.basename(this.bkyPath)}` +
+            (this._assetWatcher ? `, and ${this.assetsDir}` : '')
     );
   }
 
@@ -1135,6 +1513,9 @@ class PreviewBridge {
     }
     this._watchers = [];
     this._assetWatcher = null;
+    if (this._sourceWatcherDirs) {
+      this._sourceWatcherDirs.clear();
+    }
     if (this._debounceTimer) {
       clearTimeout(this._debounceTimer);
       this._debounceTimer = null;
@@ -1280,6 +1661,7 @@ class PreviewBridge {
           'GET /preview/yail',
           'GET /preview/poll?since=<stateSeq>&timeout=<ms>',
           'GET /preview/events',
+          'POST /preview/screen',
           'GET /assets/<path>',
           'GET /ode/download/file/<projectId>/<path>',
           'POST /rendezvous/',
@@ -1377,6 +1759,56 @@ class PreviewBridge {
         return;
       }
       this._sendJson(res, 200, this.getState());
+      return;
+    }
+
+    if (pathname === '/preview/screen') {
+      if (!this._isAuthorized(req, url)) {
+        this._sendJson(res, 401, { error: 'Session code required' });
+        return;
+      }
+      if (req.method !== 'POST') {
+        this._sendJson(res, 405, { error: 'Use POST /preview/screen with {"screen":"ScreenName"}' });
+        return;
+      }
+      let body;
+      try {
+        body = await readBody(req);
+      } catch (err) {
+        this._sendJson(res, 400, { error: err.message });
+        return;
+      }
+      let screen;
+      const text = body.toString('utf8').trim();
+      if (text.startsWith('{')) {
+        try {
+          const parsed = JSON.parse(text);
+          screen = parsed && parsed.screen;
+        } catch (err) {
+          this._sendJson(res, 400, { error: `Invalid JSON body: ${err.message}` });
+          return;
+        }
+      } else if (text) {
+        screen = new URLSearchParams(text).get('screen');
+      }
+      if (typeof screen !== 'string' || !/^[A-Za-z][A-Za-z0-9_]*$/.test(screen)) {
+        this._sendJson(res, 400, {
+          error: 'Missing or invalid "screen" (expected screen name such as Screen2)',
+        });
+        return;
+      }
+      try {
+        const result = await this.switchScreen(screen, { force: true });
+        this._sendJson(res, 200, {
+          ...this.getState(),
+          switched: result.changed,
+          screen: result.screen,
+        });
+      } catch (err) {
+        this._sendJson(res, err.statusCode || 400, {
+          error: err && err.message ? err.message : String(err),
+        });
+      }
       return;
     }
 
@@ -1653,6 +2085,10 @@ module.exports = {
   listAssets,
   getCompanionVersion,
   putAsset,
+  loadCompanionExtensions,
   postNewblocks,
   pollCompanionValues,
+  listProjectScreens,
+  findScreenFiles,
+  defaultSourceDir,
 };

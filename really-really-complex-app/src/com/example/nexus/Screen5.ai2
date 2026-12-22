@@ -1,0 +1,295 @@
+// Nexus - Screen 5: Settings, durations, sound, and safe reset.
+import "lib/core.ai2"
+
+screen Screen5(
+  Title: "Settings",
+  AppName: "Really Really Complex",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FFFBBF24",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalScrollArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    spacer(18)
+    VerticalArrangement(
+      Name: "Content",
+      Width: -1092,
+      Height: -1,
+      AlignHorizontal: 1,
+      BackgroundColor: "#FF0B1220"
+    ) {
+      Label(
+        Name: "ScreenKicker",
+        Text: "NEXUS / SETTINGS",
+        Width: -2,
+        FontSize: 11,
+        FontBold: true,
+        TextColor: "#FFFBBF24"
+      )
+      Label(
+        Name: "ScreenTitle",
+        Text: "Settings",
+        Width: -2,
+        FontSize: 30,
+        FontBold: true,
+        TextColor: "#FFF8FAFC"
+      )
+      Label(
+        Name: "ScreenSubtitle",
+        Text: "Tune the system around your day.",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(14)
+      VerticalArrangement(
+        Name: "GoalCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "GoalKicker",
+          Text: "DAILY FOCUS GOAL",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "GoalValueLabel",
+          Text: "60 minutes/day",
+          Width: -2,
+          FontSize: 24,
+          FontBold: true,
+          TextColor: "#FFFBBF24"
+        )
+        Slider(
+          Name: "GoalSlider",
+          MinValue: 15,
+          MaxValue: 120,
+          NumberOfSteps: 105,
+          ThumbPosition: 60,
+          ThumbEnabled: true,
+          ColorLeft: "#FFFBBF24",
+          ColorRight: "#FF1E293B",
+          ThumbColor: "#FFFBBF24"
+        )
+        Label(
+          Name: "GoalHint",
+          Text: "Drag between 15 and 120 minutes.",
+          Width: -2,
+          FontSize: 11,
+          TextColor: "#FF64748B"
+        )
+        spacer(14)
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "DurationCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "DurationKicker",
+          Text: "TIMER DURATIONS",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "FocusLenValueLabel",
+          Text: "25 min focus",
+          Width: -2,
+          FontSize: 18,
+          FontBold: true,
+          TextColor: "#FFA78BFA"
+        )
+        Slider(
+          Name: "FocusLenSlider",
+          MinValue: 15,
+          MaxValue: 60,
+          NumberOfSteps: 45,
+          ThumbPosition: 25,
+          ThumbEnabled: true,
+          ColorLeft: "#FFA78BFA",
+          ColorRight: "#FF1E293B",
+          ThumbColor: "#FFA78BFA"
+        )
+        spacer(8)
+        Label(
+          Name: "BreakLenValueLabel",
+          Text: "5 min short break",
+          Width: -2,
+          FontSize: 18,
+          FontBold: true,
+          TextColor: "#FF34D399"
+        )
+        Slider(
+          Name: "BreakLenSlider",
+          MinValue: 3,
+          MaxValue: 15,
+          NumberOfSteps: 12,
+          ThumbPosition: 5,
+          ThumbEnabled: true,
+          ColorLeft: "#FF34D399",
+          ColorRight: "#FF1E293B",
+          ThumbColor: "#FF34D399"
+        )
+        spacer(8)
+        Label(
+          Name: "LongLenValueLabel",
+          Text: "15 min long break",
+          Width: -2,
+          FontSize: 18,
+          FontBold: true,
+          TextColor: "#FF38BDF8"
+        )
+        Slider(
+          Name: "LongLenSlider",
+          MinValue: 10,
+          MaxValue: 30,
+          NumberOfSteps: 20,
+          ThumbPosition: 15,
+          ThumbEnabled: true,
+          ColorLeft: "#FF38BDF8",
+          ColorRight: "#FF1E293B",
+          ThumbColor: "#FF38BDF8"
+        )
+        spacer(14)
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "SoundCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(12)
+        Switch(
+          Name: "SoundSwitch",
+          Text: "Chime and vibrate when a session ends",
+          On: true,
+          FontSize: 14,
+          TextColor: "#FFF8FAFC",
+          TrackColorActive: "#FFFBBF24",
+          ThumbColorActive: "#FFF8FAFC",
+          TrackColorInactive: "#FF334155",
+          ThumbColorInactive: "#FF94A3B8"
+        )
+        spacer(12)
+      }
+      spacer(12)
+      Button(
+        Name: "SaveButton",
+        Text: "Save settings",
+        Width: -2,
+        Height: 68,
+        FontSize: 17,
+        FontBold: true,
+        BackgroundColor: "#FFFBBF24",
+        TextColor: "#FF2A1D00",
+        Shape: 1
+      )
+      spacer(14)
+      VerticalArrangement(
+        Name: "DataCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(12)
+        Label(
+          Name: "DataKicker",
+          Text: "DATA",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FFFB7185"
+        )
+        Label(
+          Name: "DataText",
+          Text: "Reset removes every task, focus total, history entry, and preference stored by Nexus.",
+          Width: -2,
+          FontSize: 12,
+          TextColor: "#FF94A3B8"
+        )
+        spacer(10)
+        Button(
+          Name: "ResetButton",
+          Text: "Reset all data",
+          Width: -2,
+          Height: 60,
+          FontSize: 15,
+          FontBold: true,
+          BackgroundColor: "#FF3B1723",
+          TextColor: "#FFFB7185",
+          Shape: 1
+        )
+        spacer(12)
+      }
+      spacer(14)
+      VerticalArrangement(
+        Name: "AboutCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(12)
+        Label(
+          Name: "AboutKicker",
+          Text: "ABOUT NEXUS",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "AboutText",
+          Text: "Nexus v1.0 — a five-screen productivity command center authored in the ai2cli .ai2 DSL. Tasks, focus stats, history, and preferences live in TinyDB.",
+          Width: -2,
+          FontSize: 12,
+          TextColor: "#FF94A3B8"
+        )
+        spacer(12)
+      }
+      spacer(14)
+      Button(
+        Name: "BackButton",
+        Text: "Back to dashboard",
+        Width: -2,
+        Height: 62,
+        FontSize: 15,
+        FontBold: true,
+        BackgroundColor: "#FF162338",
+        TextColor: "#FF38BDF8",
+        Shape: 1
+      )
+      spacer(22)
+    }
+    Clock(Name: "Clock", TimerEnabled: false, TimerAlwaysFires: false)
+    TinyDB(Name: "Storage", Namespace: "nexus")
+    Notifier(Name: "Notifier")
+  }
+}

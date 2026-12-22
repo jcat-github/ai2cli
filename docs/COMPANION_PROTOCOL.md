@@ -140,7 +140,12 @@ then returns `{ "status": "OK", "values": [ ... ] }` and clears the queue. The e
 #### `GET /_extensions?extensions=<JSON array>`
 
 Loads external components on the phone (`form.loadComponents`), returning plain text `OK` or a
-FAIL JSON object. Not used by the minimal bridge (the bridge does not hydrate external components).
+FAIL JSON object. The pinned AppInvHTTPD parses the `extensions` parameter as a JSON array of
+extension package names (for example `["com.example.ext"]`); the bridge calls this endpoint
+after uploading `external_comps/<package>/...` assets and before the form's `/_newblocks` push.
+For compatibility with the CLI's local control contract the bridge first requests the component
+types as a comma-separated list and retries with the upstream JSON array of package names if the
+Companion rejects it.
 
 #### `PUT /?filename=<relative path>` (any URI path; query `filename`)
 
@@ -265,13 +270,20 @@ Requirements observed in the pinned sources:
   - `GET /preview/state` — revision, form/package, asset list, Companion registration, last push.
   - `GET /preview/poll?since=<rev>` — long-poll for revision changes.
   - `GET /preview/events` — Server-Sent Events stream (`update` events with state JSON).
+  - `POST /preview/screen` — switch the active screen (`{"screen":"Screen2"}`), regenerate
+    REPL YAIL for that screen's package/forms, and push `(clear-current-form)` plus the new
+    YAIL to the Companion.
   - `GET /assets/<path>` and `GET /ode/download/file/<projectId>/<path>` — project asset bytes.
   - `POST /rendezvous/` and `GET /rendezvous/<key>` — Companion rendezvous endpoints.
-- Watcher inputs: the `.scm` file, the `.bky` file, and every file under the project's `assets/`
-  directory (if present). Each debounced change triggers static validation + REPL generation; on
-  success the revision increments, clients are notified, and the bridge pushes assets and the
-  new YAIL to a reachable Companion. On validation failure the last valid YAIL/revision stays
-  available and the error is reported in `/preview/state`.
+- Watcher inputs: every `.scm` and `.bky` file under the project's source tree (`src/**`, so
+  switching screens or editing the active screen works), and every file under the project's
+  `assets/` directory (if present). Each debounced change triggers static validation + REPL
+  generation for the active screen; on success the revision increments, clients are notified,
+  and the bridge uploads changed assets, calls `/_extensions` when extension packages are
+  present, and pushes the new YAIL to a reachable Companion. On validation failure the last valid
+  YAIL/revision stays available and the error is reported in `/preview/state`.
+- Companion `/_values` return values `pushScreen`/`popScreen` drive the bridge's screen stack:
+  the bridge switches to the requested (or previous) screen and pushes that screen's REPL YAIL.
 
 ## 5. Version / `YaVersion` checks
 

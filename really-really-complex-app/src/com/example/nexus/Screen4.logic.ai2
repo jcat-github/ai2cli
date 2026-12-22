@@ -1,0 +1,179 @@
+// Screen 4 logic: aggregate metrics, 7-day history, text bar chart.
+
+var insTodayFocus = 0
+var insTodaySessions = 0
+var insGoal = 60
+var insTotalFocus = 0
+var insDoneToday = 0
+var insOpen = 0
+var insActiveDays = 0
+var insBestDay = 0
+var insMomentum = 0
+var insFocusScore = 0
+var insTaskScore = 0
+var insTaskCount = 0
+var insScanIndex = 0
+var insActive = 0
+var insDone = 0
+var insDoneDate = ""
+var weekOffset = 0
+var weekMinutes = 0
+var weekDate = ""
+var weekBar = ""
+var weekLine = ""
+var weekText = ""
+var weekLabel = ""
+var chartI = 0
+var chartBar = ""
+var chartPct = 0
+var chartTarget = 1
+
+to roundNum(x) -> raw_xml """<block type="math_round" id="raw_round_insights">
+  <field name="OP">ROUND</field>
+  <value name="NUM">
+    <block type="lexical_variable_get" id="raw_round_insights_var">
+      <field name="VAR">x</field>
+    </block>
+  </value>
+</block>"""
+
+to scanTasks() {
+  insOpen = 0
+  insDoneToday = 0
+  insTaskCount = call Storage.GetValue("nexus_task_count", 0)
+  insScanIndex = 1
+  while insScanIndex <= insTaskCount {
+    insActive = call Storage.GetValue(join("nexus_task_", insScanIndex, "_active"), 0)
+    if insActive == 1 {
+      insDone = call Storage.GetValue(join("nexus_task_", insScanIndex, "_done"), 0)
+      if insDone == 0 {
+        insOpen = insOpen + 1
+      } else {
+        insDoneDate = call Storage.GetValue(join("nexus_task_", insScanIndex, "_doneDate"), "")
+        if join(insDoneDate) == join(todayKey()) {
+          insDoneToday = insDoneToday + 1
+        }
+      }
+    }
+    insScanIndex = insScanIndex + 1
+  }
+}
+
+to makeBar(value, target) {
+  chartBar = ""
+  chartTarget = target
+  if chartTarget < 1 {
+    chartTarget = 1
+  }
+  chartPct = (value * 100) / chartTarget
+  if chartPct > 100 {
+    chartPct = 100
+  }
+  chartI = 0
+  while chartI < 10 {
+    if chartPct >= (chartI + 1) * 10 {
+      chartBar = join(chartBar, "█")
+    } else {
+      chartBar = join(chartBar, "░")
+    }
+    chartI = chartI + 1
+  }
+  return chartBar
+}
+
+to buildWeekly() {
+  weekText = ""
+  weekOffset = 0
+  while weekOffset < 7 {
+    if weekOffset == 0 {
+      weekLabel = "TODAY"
+      weekMinutes = insTodayFocus
+    } else {
+      weekDate = call Storage.GetValue(join("nexus_hist_date_", weekOffset - 1), "")
+      weekMinutes = call Storage.GetValue(join("nexus_hist_min_", weekOffset - 1), 0)
+      if weekDate == "" {
+        weekLabel = "—"
+      } else {
+        weekLabel = weekDate
+      }
+    }
+    weekBar = makeBar(weekMinutes, insGoal)
+    weekLine = join(weekLabel, "  ", weekBar, "  ", weekMinutes, "m\n")
+    weekText = join(weekText, weekLine)
+    weekOffset = weekOffset + 1
+  }
+  return weekText
+}
+
+to refreshInsights() {
+  syncDay()
+  insTodayFocus = call Storage.GetValue("nexus_today_focus", 0)
+  insTodaySessions = call Storage.GetValue("nexus_today_sessions", 0)
+  insGoal = call Storage.GetValue("nexus_daily_goal", 60)
+  if insGoal < 1 {
+    insGoal = 60
+  }
+  insTotalFocus = call Storage.GetValue("nexus_total_focus", 0)
+  scanTasks()
+  insActiveDays = 0
+  insBestDay = insTodayFocus
+  if insTodayFocus >= insGoal {
+    insActiveDays = 1
+  }
+  weekOffset = 0
+  while weekOffset < 6 {
+    weekDate = call Storage.GetValue(join("nexus_hist_date_", weekOffset), "")
+    weekMinutes = call Storage.GetValue(join("nexus_hist_min_", weekOffset), 0)
+    if weekDate != "" {
+      if weekMinutes >= insGoal {
+        insActiveDays = insActiveDays + 1
+      }
+      if weekMinutes > insBestDay {
+        insBestDay = weekMinutes
+      }
+    }
+    weekOffset = weekOffset + 1
+  }
+  insFocusScore = (insTodayFocus * 60) / insGoal
+  if insFocusScore > 60 {
+    insFocusScore = 60
+  }
+  insTaskScore = insDoneToday * 8
+  if insTaskScore > 40 {
+    insTaskScore = 40
+  }
+  insMomentum = roundNum(insFocusScore + insTaskScore)
+  if insMomentum > 100 {
+    insMomentum = 100
+  }
+  MomentumScoreLabel.Text = join(insMomentum, "%")
+  TodayFocusValue.Text = join(insTodayFocus, "m")
+  DoneTodayValue.Text = join(insDoneToday)
+  OpenTasksValue.Text = join(insOpen)
+  LifetimeValue.Text = join(insTotalFocus, "m")
+  ActiveDaysValue.Text = join(insActiveDays, "/7")
+  BestDayValue.Text = join(insBestDay, "m")
+  GoalLabel.Text = join("Daily goal: ", insGoal, " min")
+  WeeklyText.Text = buildWeekly()
+  if insTodayFocus >= insGoal {
+    InsightLabel.Text = "Goal met. You turned intention into focused minutes today."
+  } else if insMomentum >= 50 {
+    InsightLabel.Text = "Strong momentum. One more focused sprint could close the gap."
+  } else if insOpen > 0 {
+    InsightLabel.Text = "Momentum is earned in small blocks. Try a 25-minute focus session next."
+  } else {
+    InsightLabel.Text = "A quiet day is fine. Add a task or start a short focus session."
+  }
+}
+
+when Screen4.Initialize {
+  refreshInsights()
+}
+
+when BackButton.Click {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_insights_button" />"""
+}
+
+when Screen4.BackPressed {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_insights_back" />"""
+}

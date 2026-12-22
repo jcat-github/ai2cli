@@ -1,0 +1,354 @@
+// Nexus - Screen 4: Insights, momentum analytics, and a 7-day focus chart.
+import "lib/core.ai2"
+
+screen Screen4(
+  Title: "Insights",
+  AppName: "Really Really Complex",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FF34D399",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalScrollArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    spacer(18)
+    VerticalArrangement(
+      Name: "Content",
+      Width: -1092,
+      Height: -1,
+      AlignHorizontal: 1,
+      BackgroundColor: "#FF0B1220"
+    ) {
+      Label(
+        Name: "ScreenKicker",
+        Text: "NEXUS / INSIGHTS",
+        Width: -2,
+        FontSize: 11,
+        FontBold: true,
+        TextColor: "#FF34D399"
+      )
+      Label(
+        Name: "ScreenTitle",
+        Text: "Insights",
+        Width: -2,
+        FontSize: 30,
+        FontBold: true,
+        TextColor: "#FFF8FAFC"
+      )
+      Label(
+        Name: "ScreenSubtitle",
+        Text: "Patterns behind your progress.",
+        Width: -2,
+        FontSize: 13,
+        TextColor: "#FF94A3B8"
+      )
+      spacer(14)
+      VerticalArrangement(
+        Name: "MomentumCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "MomentumKicker",
+          Text: "TODAY'S MOMENTUM",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "MomentumScoreLabel",
+          Text: "0%",
+          Width: -2,
+          FontSize: 54,
+          FontBold: true,
+          TextColor: "#FF34D399"
+        )
+        Label(
+          Name: "MomentumCaption",
+          Text: "Focus goal progress (60%) + tasks completed (40%)",
+          Width: -2,
+          FontSize: 11,
+          TextColor: "#FF64748B"
+        )
+        spacer(10)
+        Label(
+          Name: "InsightLabel",
+          Text: "Start small and keep moving.",
+          Width: -2,
+          FontSize: 14,
+          TextColor: "#FFE2E8F0"
+        )
+        spacer(14)
+      }
+      spacer(12)
+      HorizontalArrangement(
+        Name: "StatRow1",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        VerticalArrangement(
+          Name: "TodayFocusCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "TodayFocusValue",
+            Text: "0m",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FFF8FAFC"
+          )
+          Label(
+            Name: "TodayFocusLabel",
+            Text: "FOCUS TODAY",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+        Label(
+          Name: "StatGap1",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        VerticalArrangement(
+          Name: "DoneTodayCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "DoneTodayValue",
+            Text: "0",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FF34D399"
+          )
+          Label(
+            Name: "DoneTodayLabel",
+            Text: "TASKS DONE TODAY",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+      }
+      spacer(10)
+      HorizontalArrangement(
+        Name: "StatRow2",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        VerticalArrangement(
+          Name: "OpenTasksCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "OpenTasksValue",
+            Text: "0",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FFFBBF24"
+          )
+          Label(
+            Name: "OpenTasksLabel",
+            Text: "OPEN TASKS",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+        Label(
+          Name: "StatGap2",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        VerticalArrangement(
+          Name: "LifetimeCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "LifetimeValue",
+            Text: "0m",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FFA78BFA"
+          )
+          Label(
+            Name: "LifetimeLabel",
+            Text: "LIFETIME FOCUS",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+      }
+      spacer(10)
+      HorizontalArrangement(
+        Name: "StatRow3",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 3,
+        AlignVertical: 2
+      ) {
+        VerticalArrangement(
+          Name: "ActiveDaysCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "ActiveDaysValue",
+            Text: "0/7",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FFF8FAFC"
+          )
+          Label(
+            Name: "ActiveDaysLabel",
+            Text: "GOAL DAYS / 7",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+        Label(
+          Name: "StatGap3",
+          Text: "",
+          Width: 10,
+          Height: 1,
+          FontSize: 1,
+          HasMargins: false,
+          BackgroundColor: "#00000000"
+        )
+        VerticalArrangement(
+          Name: "BestDayCard",
+          Width: -1044,
+          Height: -1,
+          AlignHorizontal: 1,
+          BackgroundColor: "#FF111C2E"
+        ) {
+          spacer(12)
+          Label(
+            Name: "BestDayValue",
+            Text: "0m",
+            Width: -2,
+            FontSize: 26,
+            FontBold: true,
+            TextColor: "#FF34D399"
+          )
+          Label(
+            Name: "BestDayLabel",
+            Text: "BEST RECENT DAY",
+            Width: -2,
+            FontSize: 10,
+            TextColor: "#FF64748B"
+          )
+          spacer(12)
+        }
+      }
+      spacer(12)
+      VerticalArrangement(
+        Name: "WeeklyCard",
+        Width: -2,
+        Height: -1,
+        AlignHorizontal: 1,
+        BackgroundColor: "#FF111C2E"
+      ) {
+        spacer(14)
+        Label(
+          Name: "WeeklyTitle",
+          Text: "LAST 7 DAYS",
+          Width: -2,
+          FontSize: 11,
+          FontBold: true,
+          TextColor: "#FF94A3B8"
+        )
+        Label(
+          Name: "GoalLabel",
+          Text: "Daily goal: 60 min",
+          Width: -2,
+          FontSize: 11,
+          TextColor: "#FF64748B"
+        )
+        spacer(8)
+        Label(
+          Name: "WeeklyText",
+          Text: "TODAY  ░░░░░░░░░░  0m\n",
+          Width: -2,
+          FontSize: 10.5,
+          FontTypeface: 3,
+          TextColor: "#FFE2E8F0"
+        )
+        spacer(12)
+      }
+      spacer(14)
+      Button(
+        Name: "BackButton",
+        Text: "Back to dashboard",
+        Width: -2,
+        Height: 62,
+        FontSize: 15,
+        FontBold: true,
+        BackgroundColor: "#FF162338",
+        TextColor: "#FF38BDF8",
+        Shape: 1
+      )
+      spacer(22)
+    }
+    Clock(Name: "Clock", TimerEnabled: false, TimerAlwaysFires: false)
+    TinyDB(Name: "Storage", Namespace: "nexus")
+  }
+}

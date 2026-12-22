@@ -1,0 +1,194 @@
+// Screen 5 logic: preferences, live slider previews, confirmation reset.
+
+var settingsGoal = 60
+var settingsFocus = 25
+var settingsBreak = 5
+var settingsLong = 15
+var settingsSound = 1
+var settingsTaskCount = 0
+var settingsResetIndex = 0
+var goalDisplay = 60
+var focusDisplay = 25
+var breakDisplay = 5
+var longDisplay = 15
+
+to roundNum(x) -> raw_xml """<block type="math_round" id="raw_round_settings">
+  <field name="OP">ROUND</field>
+  <value name="NUM">
+    <block type="lexical_variable_get" id="raw_round_settings_var">
+      <field name="VAR">x</field>
+    </block>
+  </value>
+</block>"""
+
+to refreshSettings() {
+  syncDay()
+  settingsGoal = call Storage.GetValue("nexus_daily_goal", 60)
+  if settingsGoal < 15 {
+    settingsGoal = 15
+  }
+  if settingsGoal > 120 {
+    settingsGoal = 120
+  }
+  settingsFocus = call Storage.GetValue("nexus_focus_len", 25)
+  if settingsFocus < 15 {
+    settingsFocus = 15
+  }
+  if settingsFocus > 60 {
+    settingsFocus = 60
+  }
+  settingsBreak = call Storage.GetValue("nexus_break_len", 5)
+  if settingsBreak < 3 {
+    settingsBreak = 3
+  }
+  if settingsBreak > 15 {
+    settingsBreak = 15
+  }
+  settingsLong = call Storage.GetValue("nexus_long_len", 15)
+  if settingsLong < 10 {
+    settingsLong = 10
+  }
+  if settingsLong > 30 {
+    settingsLong = 30
+  }
+  settingsSound = call Storage.GetValue("nexus_sound", 1)
+  GoalSlider.ThumbPosition = settingsGoal
+  GoalValueLabel.Text = join(settingsGoal, " minutes/day")
+  FocusLenSlider.ThumbPosition = settingsFocus
+  FocusLenValueLabel.Text = join(settingsFocus, " min focus")
+  BreakLenSlider.ThumbPosition = settingsBreak
+  BreakLenValueLabel.Text = join(settingsBreak, " min short break")
+  LongLenSlider.ThumbPosition = settingsLong
+  LongLenValueLabel.Text = join(settingsLong, " min long break")
+  if settingsSound == 1 {
+    SoundSwitch.On = true
+  } else {
+    SoundSwitch.On = false
+  }
+}
+
+to saveSettings() {
+  settingsGoal = roundNum(GoalSlider.ThumbPosition)
+  if settingsGoal < 15 {
+    settingsGoal = 15
+  }
+  if settingsGoal > 120 {
+    settingsGoal = 120
+  }
+  settingsFocus = roundNum(FocusLenSlider.ThumbPosition)
+  if settingsFocus < 15 {
+    settingsFocus = 15
+  }
+  if settingsFocus > 60 {
+    settingsFocus = 60
+  }
+  settingsBreak = roundNum(BreakLenSlider.ThumbPosition)
+  if settingsBreak < 3 {
+    settingsBreak = 3
+  }
+  if settingsBreak > 15 {
+    settingsBreak = 15
+  }
+  settingsLong = roundNum(LongLenSlider.ThumbPosition)
+  if settingsLong < 10 {
+    settingsLong = 10
+  }
+  if settingsLong > 30 {
+    settingsLong = 30
+  }
+  settingsSound = 0
+  if SoundSwitch.On {
+    settingsSound = 1
+  }
+  call Storage.StoreValue("nexus_daily_goal", settingsGoal)
+  call Storage.StoreValue("nexus_focus_len", settingsFocus)
+  call Storage.StoreValue("nexus_break_len", settingsBreak)
+  call Storage.StoreValue("nexus_long_len", settingsLong)
+  call Storage.StoreValue("nexus_sound", settingsSound)
+  refreshSettings()
+  call Notifier.ShowAlert("Settings saved")
+}
+
+to resetAllData() {
+  settingsTaskCount = call Storage.GetValue("nexus_task_count", 0)
+  settingsResetIndex = 1
+  while settingsResetIndex <= settingsTaskCount {
+    call Storage.ClearTag(join("nexus_task_", settingsResetIndex, "_title"))
+    call Storage.ClearTag(join("nexus_task_", settingsResetIndex, "_priority"))
+    call Storage.ClearTag(join("nexus_task_", settingsResetIndex, "_done"))
+    call Storage.ClearTag(join("nexus_task_", settingsResetIndex, "_active"))
+    call Storage.ClearTag(join("nexus_task_", settingsResetIndex, "_doneDate"))
+    settingsResetIndex = settingsResetIndex + 1
+  }
+  call Storage.ClearTag("nexus_task_count")
+  call Storage.ClearTag("nexus_date")
+  call Storage.ClearTag("nexus_today_focus")
+  call Storage.ClearTag("nexus_today_sessions")
+  call Storage.ClearTag("nexus_total_focus")
+  call Storage.ClearTag("nexus_daily_goal")
+  call Storage.ClearTag("nexus_sound")
+  call Storage.ClearTag("nexus_focus_len")
+  call Storage.ClearTag("nexus_break_len")
+  call Storage.ClearTag("nexus_long_len")
+  call Storage.ClearTag("nexus_last_session")
+  call Storage.ClearTag("nexus_focus_cycle")
+  for each histIndex in [0, 1, 2, 3, 4, 5, 6] {
+    call Storage.ClearTag(join("nexus_hist_date_", histIndex))
+    call Storage.ClearTag(join("nexus_hist_min_", histIndex))
+  }
+}
+
+when Screen5.Initialize {
+  syncDay()
+  GoalSlider.Width = -2
+  FocusLenSlider.Width = -2
+  BreakLenSlider.Width = -2
+  LongLenSlider.Width = -2
+  refreshSettings()
+}
+
+when GoalSlider.PositionChanged(thumbPosition) {
+  goalDisplay = roundNum(thumbPosition)
+  GoalValueLabel.Text = join(goalDisplay, " minutes/day")
+}
+
+when FocusLenSlider.PositionChanged(thumbPosition) {
+  focusDisplay = roundNum(thumbPosition)
+  FocusLenValueLabel.Text = join(focusDisplay, " min focus")
+}
+
+when BreakLenSlider.PositionChanged(thumbPosition) {
+  breakDisplay = roundNum(thumbPosition)
+  BreakLenValueLabel.Text = join(breakDisplay, " min short break")
+}
+
+when LongLenSlider.PositionChanged(thumbPosition) {
+  longDisplay = roundNum(thumbPosition)
+  LongLenValueLabel.Text = join(longDisplay, " min long break")
+}
+
+when SaveButton.Click {
+  saveSettings()
+}
+
+when ResetButton.Click {
+  call Notifier.ShowChooseDialog("Erase all tasks, focus history, and settings? This cannot be undone.", "Reset all data", "Reset", "Cancel", true)
+}
+
+when Notifier.AfterChoosing(choice) {
+  if choice == "Reset" {
+    resetAllData()
+    refreshSettings()
+    call Notifier.ShowAlert("All Nexus data cleared")
+  } else {
+    call Notifier.ShowAlert("Reset canceled")
+  }
+}
+
+when BackButton.Click {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_settings_button" />"""
+}
+
+when Screen5.BackPressed {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_settings_back" />"""
+}

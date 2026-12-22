@@ -7,6 +7,7 @@ const { generateYail } = require('./generate');
 const { lintScreen, formatIssue } = require('./lint');
 const { readJavaProperties } = require('./properties');
 const { VENDOR_DIR } = require('./upstream');
+const { loadExternalComponents } = require('./extensions');
 
 const QUALIFIED_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const URL_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
@@ -108,8 +109,37 @@ function eachComponent(component, visit) {
   }
 }
 
-function collectAssetReferences(parsed, screenName) {
-  const propsByType = getAssetPropertiesByType();
+function assetPropertiesForDescriptors(extraDescriptors) {
+  const propsByType = new Map(getAssetPropertiesByType());
+  for (const descriptor of extraDescriptors || []) {
+    if (!descriptor || typeof descriptor.name !== 'string') {
+      continue;
+    }
+    const names = new Set();
+    for (const property of descriptor.properties || []) {
+      if (property && property.editorType === 'asset' && typeof property.name === 'string') {
+        names.add(property.name);
+      }
+    }
+    for (const property of descriptor.blockProperties || []) {
+      if (
+        property &&
+        property.helper &&
+        property.helper.type === 'ASSET' &&
+        typeof property.name === 'string'
+      ) {
+        names.add(property.name);
+      }
+    }
+    if (names.size > 0) {
+      propsByType.set(descriptor.name, names);
+    }
+  }
+  return propsByType;
+}
+
+function collectAssetReferences(parsed, screenName, extraDescriptors = []) {
+  const propsByType = assetPropertiesForDescriptors(extraDescriptors);
   const references = [];
   eachComponent(parsed.formObject.Properties, (component) => {
     const assetProps = propsByType.get(component.$Type);
@@ -340,6 +370,8 @@ async function validateProject(options = {}) {
     errors.push(...propsInfo.errors);
     warnings.push(...propsInfo.warnings);
   }
+  const extensionsInfo = loadExternalComponents(projectRoot);
+  errors.push(...extensionsInfo.errors);
 
   let assetsDir = null;
   if (propsInfo && propsInfo.assetsSafe) {
@@ -462,7 +494,7 @@ async function validateProject(options = {}) {
       // Malformed .bky XML is reported by the YAIL dry-run below.
     }
 
-    assetReferences.push(...collectAssetReferences(parsed, entry.name));
+    assetReferences.push(...collectAssetReferences(parsed, entry.name, extensionsInfo.components));
 
     let packageName;
     if (options.packageName) {
@@ -485,6 +517,8 @@ async function validateProject(options = {}) {
         forRepl: false,
         runtime,
         verbose,
+        projectRoot,
+        externalComponents: extensionsInfo.components,
       });
       screens.push({
         name: entry.name,

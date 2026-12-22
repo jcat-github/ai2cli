@@ -1,0 +1,47 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+  <block type="component_event" id="event_1" x="40" y="40">
+    <mutation component_type="CheckBox" is_generic="false" instance_name="CheckBox1" event_name="Changed" />
+    <field name="COMPONENT_SELECTOR">CheckBox1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_2" x="440" y="40">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_3" x="840" y="40">
+    <mutation component_type="CheckBox" is_generic="false" instance_name="CheckBox1" event_name="GotFocus" />
+    <field name="COMPONENT_SELECTOR">CheckBox1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_4" x="40" y="360">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="GotFocus" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_5" x="440" y="360">
+    <mutation component_type="CheckBox" is_generic="false" instance_name="CheckBox1" event_name="LostFocus" />
+    <field name="COMPONENT_SELECTOR">CheckBox1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_6" x="840" y="360">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="LongClick" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_7" x="40" y="680">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="LostFocus" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_8" x="440" y="680">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="TouchDown" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+  <block type="component_event" id="event_9" x="840" y="680">
+    <mutation component_type="Button" is_generic="false" instance_name="Button1" event_name="TouchUp" />
+    <field name="COMPONENT_SELECTOR">Button1</field>
+    <statement name="DO"></statement>
+  </block>
+</xml>

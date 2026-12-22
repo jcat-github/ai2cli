@@ -1,0 +1,2881 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+  <block type="global_declaration" id="global_1" x="40" y="40">
+    <field name="NAME">coreDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_2">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_3" x="440" y="40">
+    <field name="NAME">coreStored</field>
+    <value name="VALUE">
+      <block type="text" id="text_4">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_5" x="840" y="40">
+    <field name="NAME">coreOldMinutes</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_6">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_7" x="40" y="360">
+    <field name="NAME">coreOldSessions</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_8">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_9" x="440" y="360">
+    <field name="NAME">coreIndex</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_10">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_11" x="840" y="360">
+    <field name="NAME">coreOldDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_12">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_13" x="40" y="680">
+    <field name="NAME">coreOldMin</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_14">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="procedures_defreturn" id="proc_18" x="440" y="680">
+    <mutation />
+    <field name="NAME">todayKey</field>
+    <value name="RETURN">
+      <block type="component_method" id="component_method_17">
+        <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="FormatDate" />
+        <field name="COMPONENT_SELECTOR">Clock</field>
+        <value name="ARG0">
+          <block type="component_method" id="component_method_15">
+            <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="Now" />
+            <field name="COMPONENT_SELECTOR">Clock</field>
+          </block>
+        </value>
+        <value name="ARG1">
+          <block type="text" id="text_16">
+            <field name="TEXT">yyyy-MM-dd</field>
+          </block>
+        </value>
+      </block>
+    </value>
+    <statement name="STACK"></statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_53" x="840" y="680">
+    <mutation />
+    <field name="NAME">shiftHistory</field>
+    <statement name="STACK">
+      <block type="controls_forEach" id="controls_forEach_52">
+        <field name="VAR">coreIndex</field>
+        <value name="LIST">
+          <block type="lists_create_with" id="lists_create_with_25">
+            <mutation items="6" />
+            <value name="ADD0">
+              <block type="math_number" id="math_number_19">
+                <field name="NUM">5</field>
+              </block>
+            </value>
+            <value name="ADD1">
+              <block type="math_number" id="math_number_20">
+                <field name="NUM">4</field>
+              </block>
+            </value>
+            <value name="ADD2">
+              <block type="math_number" id="math_number_21">
+                <field name="NUM">3</field>
+              </block>
+            </value>
+            <value name="ADD3">
+              <block type="math_number" id="math_number_22">
+                <field name="NUM">2</field>
+              </block>
+            </value>
+            <value name="ADD4">
+              <block type="math_number" id="math_number_23">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+            <value name="ADD5">
+              <block type="math_number" id="math_number_24">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO">
+          <block type="lexical_variable_set" id="lexical_variable_set_26">
+            <field name="VAR">global coreOldDate</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_31">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text_join" id="text_join_29">
+                    <mutation items="2" />
+                    <value name="ADD0">
+                      <block type="text" id="text_27">
+                        <field name="TEXT">nexus_hist_date_</field>
+                      </block>
+                    </value>
+                    <value name="ADD1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_28">
+                        <field name="VAR">coreIndex</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="text" id="text_30">
+                    <field name="TEXT"></field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_32">
+                <field name="VAR">global coreOldMin</field>
+                <value name="VALUE">
+                  <block type="component_method" id="component_method_37">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_35">
+                        <mutation items="2" />
+                        <value name="ADD0">
+                          <block type="text" id="text_33">
+                            <field name="TEXT">nexus_hist_min_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_34">
+                            <field name="VAR">coreIndex</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_36">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="component_method" id="component_method_44">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_42">
+                        <mutation items="2" />
+                        <value name="ADD0">
+                          <block type="text" id="text_38">
+                            <field name="TEXT">nexus_hist_date_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="math_add" id="math_add_39">
+                            <mutation items="2" />
+                            <value name="NUM0">
+                              <block type="lexical_variable_get" id="lexical_variable_get_40">
+                                <field name="VAR">coreIndex</field>
+                              </block>
+                            </value>
+                            <value name="NUM1">
+                              <block type="math_number" id="math_number_41">
+                                <field name="NUM">1</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_43">
+                        <field name="VAR">global coreOldDate</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_method" id="component_method_51">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text_join" id="text_join_49">
+                            <mutation items="2" />
+                            <value name="ADD0">
+                              <block type="text" id="text_45">
+                                <field name="TEXT">nexus_hist_min_</field>
+                              </block>
+                            </value>
+                            <value name="ADD1">
+                              <block type="math_add" id="math_add_46">
+                                <mutation items="2" />
+                                <value name="NUM0">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_47">
+                                    <field name="VAR">coreIndex</field>
+                                  </block>
+                                </value>
+                                <value name="NUM1">
+                                  <block type="math_number" id="math_number_48">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_50">
+                            <field name="VAR">global coreOldMin</field>
+                          </block>
+                        </value>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </statement>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_96" x="40" y="1000">
+    <mutation />
+    <field name="NAME">syncDay</field>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_54">
+        <field name="VAR">global coreDate</field>
+        <value name="VALUE">
+          <block type="procedures_callreturn" id="call_55">
+            <mutation name="todayKey" />
+            <field name="PROCNAME">todayKey</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_56">
+            <field name="VAR">global coreStored</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_59">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text" id="text_57">
+                    <field name="TEXT">nexus_date</field>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="text" id="text_58">
+                    <field name="TEXT"></field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="controls_if_95">
+                <value name="IF0">
+                  <block type="logic_compare" id="logic_compare_62">
+                    <field name="OP">NEQ</field>
+                    <value name="A">
+                      <block type="lexical_variable_get" id="lexical_variable_get_60">
+                        <field name="VAR">global coreDate</field>
+                      </block>
+                    </value>
+                    <value name="B">
+                      <block type="lexical_variable_get" id="lexical_variable_get_61">
+                        <field name="VAR">global coreStored</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="lexical_variable_set" id="lexical_variable_set_63">
+                    <field name="VAR">global coreOldMinutes</field>
+                    <value name="VALUE">
+                      <block type="component_method" id="component_method_66">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text" id="text_64">
+                            <field name="TEXT">nexus_today_focus</field>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="math_number" id="math_number_65">
+                            <field name="NUM">0</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="lexical_variable_set" id="lexical_variable_set_67">
+                        <field name="VAR">global coreOldSessions</field>
+                        <value name="VALUE">
+                          <block type="component_method" id="component_method_70">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text" id="text_68">
+                                <field name="TEXT">nexus_today_sessions</field>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="math_number" id="math_number_69">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="controls_if" id="controls_if_85">
+                            <value name="IF0">
+                              <block type="logic_operation" id="logic_operation_71">
+                                <mutation items="2" />
+                                <field name="OP">AND</field>
+                                <value name="A">
+                                  <block type="text_compare" id="text_compare_74">
+                                    <field name="OP">NEQ</field>
+                                    <value name="TEXT1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_72">
+                                        <field name="VAR">global coreStored</field>
+                                      </block>
+                                    </value>
+                                    <value name="TEXT2">
+                                      <block type="text" id="text_73">
+                                        <field name="TEXT"></field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="math_compare" id="math_compare_75">
+                                    <field name="OP">GT</field>
+                                    <value name="A">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_76">
+                                        <field name="VAR">global coreOldMinutes</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="math_number" id="math_number_77">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="procedures_callnoreturn" id="call_78">
+                                <mutation name="shiftHistory" />
+                                <field name="PROCNAME">shiftHistory</field>
+                                <next>
+                                  <block type="component_method" id="component_method_81">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text" id="text_79">
+                                        <field name="TEXT">nexus_hist_date_0</field>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_80">
+                                        <field name="VAR">global coreStored</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="component_method" id="component_method_84">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text" id="text_82">
+                                            <field name="TEXT">nexus_hist_min_0</field>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_83">
+                                            <field name="VAR">global coreOldMinutes</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="component_method" id="component_method_88">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text" id="text_86">
+                                    <field name="TEXT">nexus_date</field>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_87">
+                                    <field name="VAR">global coreDate</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="component_method" id="component_method_91">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text" id="text_89">
+                                        <field name="TEXT">nexus_today_focus</field>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="math_number" id="math_number_90">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="component_method" id="component_method_94">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text" id="text_92">
+                                            <field name="TEXT">nexus_today_sessions</field>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="math_number" id="math_number_93">
+                                            <field name="NUM">0</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="global_declaration" id="global_97" x="440" y="1000">
+    <field name="NAME">selectedId</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_98">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_99" x="840" y="1000">
+    <field name="NAME">currentPriority</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_100">
+        <field name="NUM">1</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_101" x="40" y="1320">
+    <field name="NAME">taskCount</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_102">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_103" x="440" y="1320">
+    <field name="NAME">scanIndex</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_104">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_105" x="840" y="1320">
+    <field name="NAME">scanActive</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_106">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_107" x="40" y="1640">
+    <field name="NAME">scanDone</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_108">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_109" x="440" y="1640">
+    <field name="NAME">scanDoneDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_110">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_111" x="840" y="1640">
+    <field name="NAME">scanTitle</field>
+    <value name="VALUE">
+      <block type="text" id="text_112">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_113" x="40" y="1960">
+    <field name="NAME">scanPriority</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_114">
+        <field name="NUM">1</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_115" x="440" y="1960">
+    <field name="NAME">scanLine</field>
+    <value name="VALUE">
+      <block type="text" id="text_116">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_117" x="840" y="1960">
+    <field name="NAME">scanDetail</field>
+    <value name="VALUE">
+      <block type="text" id="text_118">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_119" x="40" y="2280">
+    <field name="NAME">openCount</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_120">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_121" x="440" y="2280">
+    <field name="NAME">doneToday</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_122">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_123" x="840" y="2280">
+    <field name="NAME">visibleCount</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_124">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_125" x="40" y="2600">
+    <field name="NAME">scanPosition</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_126">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_127" x="440" y="2600">
+    <field name="NAME">foundId</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_128">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_129" x="840" y="2600">
+    <field name="NAME">newId</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_130">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_131" x="40" y="2920">
+    <field name="NAME">taskTitle</field>
+    <value name="VALUE">
+      <block type="text" id="text_132">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_133" x="440" y="2920">
+    <field name="NAME">deleteCount</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_134">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="procedures_defreturn" id="proc_135" x="840" y="2920">
+    <mutation>
+      <arg name="t" />
+    </mutation>
+    <field name="NAME">trimText</field>
+    <field name="VAR0">t</field>
+    <value name="RETURN">
+      <block type="text_trim" id="raw_trim_task">
+        <value name="TEXT">
+          <block type="lexical_variable_get" id="raw_trim_task_var">
+            <field name="VAR">t</field>
+          </block>
+        </value>
+      </block>
+    </value>
+    <statement name="STACK"></statement>
+  </block>
+  <block type="procedures_defreturn" id="proc_136" x="40" y="3240">
+    <mutation>
+      <arg name="p" />
+    </mutation>
+    <field name="NAME">priorityName</field>
+    <field name="VAR0">p</field>
+    <value name="RETURN">
+      <block type="controls_choose" id="raw_priority_choose">
+        <value name="TEST">
+          <block type="logic_compare" id="raw_priority_test1">
+            <field name="OP">EQ</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="raw_priority_var1">
+                <field name="VAR">p</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="raw_priority_num1">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <value name="THENRETURN">
+          <block type="text" id="raw_priority_high">
+            <field name="TEXT">High</field>
+          </block>
+        </value>
+        <value name="ELSERETURN">
+          <block type="controls_choose" id="raw_priority_choose2">
+            <value name="TEST">
+              <block type="logic_compare" id="raw_priority_test2">
+                <field name="OP">EQ</field>
+                <value name="A">
+                  <block type="lexical_variable_get" id="raw_priority_var2">
+                    <field name="VAR">p</field>
+                  </block>
+                </value>
+                <value name="B">
+                  <block type="math_number" id="raw_priority_num2">
+                    <field name="NUM">2</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <value name="THENRETURN">
+              <block type="text" id="raw_priority_medium">
+                <field name="TEXT">Medium</field>
+              </block>
+            </value>
+            <value name="ELSERETURN">
+              <block type="text" id="raw_priority_low">
+                <field name="TEXT">Low</field>
+              </block>
+            </value>
+          </block>
+        </value>
+      </block>
+    </value>
+    <statement name="STACK"></statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_269" x="440" y="3240">
+    <mutation />
+    <field name="NAME">refreshTaskList</field>
+    <statement name="STACK">
+      <block type="procedures_callnoreturn" id="call_137">
+        <mutation name="syncDay" />
+        <field name="PROCNAME">syncDay</field>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_138">
+            <field name="VAR">global openCount</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_139">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_140">
+                <field name="VAR">global doneToday</field>
+                <value name="VALUE">
+                  <block type="math_number" id="math_number_141">
+                    <field name="NUM">0</field>
+                  </block>
+                </value>
+                <next>
+                  <block type="lexical_variable_set" id="lexical_variable_set_142">
+                    <field name="VAR">global visibleCount</field>
+                    <value name="VALUE">
+                      <block type="math_number" id="math_number_143">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_set_get" id="component_set_get_145">
+                        <mutation component_type="ListView" set_or_get="set" property_name="Elements" is_generic="false" instance_name="TaskList" />
+                        <field name="COMPONENT_SELECTOR">TaskList</field>
+                        <field name="PROP">Elements</field>
+                        <value name="VALUE">
+                          <block type="lists_create_with" id="lists_create_with_144">
+                            <mutation items="0" />
+                          </block>
+                        </value>
+                        <next>
+                          <block type="lexical_variable_set" id="lexical_variable_set_146">
+                            <field name="VAR">global taskCount</field>
+                            <value name="VALUE">
+                              <block type="component_method" id="component_method_149">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text" id="text_147">
+                                    <field name="TEXT">nexus_task_count</field>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="math_number" id="math_number_148">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="lexical_variable_set" id="lexical_variable_set_150">
+                                <field name="VAR">global scanIndex</field>
+                                <value name="VALUE">
+                                  <block type="math_number" id="math_number_151">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="controls_while" id="controls_while_152">
+                                    <value name="TEST">
+                                      <block type="math_compare" id="math_compare_153">
+                                        <field name="OP">LTE</field>
+                                        <value name="A">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_154">
+                                            <field name="VAR">global scanIndex</field>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_155">
+                                            <field name="VAR">global taskCount</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <statement name="DO">
+                                      <block type="lexical_variable_set" id="lexical_variable_set_156">
+                                        <field name="VAR">global scanActive</field>
+                                        <value name="VALUE">
+                                          <block type="component_method" id="component_method_162">
+                                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                            <field name="COMPONENT_SELECTOR">Storage</field>
+                                            <value name="ARG0">
+                                              <block type="text_join" id="text_join_160">
+                                                <mutation items="3" />
+                                                <value name="ADD0">
+                                                  <block type="text" id="text_157">
+                                                    <field name="TEXT">nexus_task_</field>
+                                                  </block>
+                                                </value>
+                                                <value name="ADD1">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_158">
+                                                    <field name="VAR">global scanIndex</field>
+                                                  </block>
+                                                </value>
+                                                <value name="ADD2">
+                                                  <block type="text" id="text_159">
+                                                    <field name="TEXT">_active</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="ARG1">
+                                              <block type="math_number" id="math_number_161">
+                                                <field name="NUM">0</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="controls_if" id="controls_if_250">
+                                            <value name="IF0">
+                                              <block type="logic_compare" id="logic_compare_165">
+                                                <field name="OP">EQ</field>
+                                                <value name="A">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_163">
+                                                    <field name="VAR">global scanActive</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="math_number" id="math_number_164">
+                                                    <field name="NUM">1</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <statement name="DO0">
+                                              <block type="lexical_variable_set" id="lexical_variable_set_166">
+                                                <field name="VAR">global scanDone</field>
+                                                <value name="VALUE">
+                                                  <block type="component_method" id="component_method_172">
+                                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                                    <value name="ARG0">
+                                                      <block type="text_join" id="text_join_170">
+                                                        <mutation items="3" />
+                                                        <value name="ADD0">
+                                                          <block type="text" id="text_167">
+                                                            <field name="TEXT">nexus_task_</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="ADD1">
+                                                          <block type="lexical_variable_get" id="lexical_variable_get_168">
+                                                            <field name="VAR">global scanIndex</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="ADD2">
+                                                          <block type="text" id="text_169">
+                                                            <field name="TEXT">_done</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <value name="ARG1">
+                                                      <block type="math_number" id="math_number_171">
+                                                        <field name="NUM">0</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <next>
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_173">
+                                                    <field name="VAR">global scanDoneDate</field>
+                                                    <value name="VALUE">
+                                                      <block type="component_method" id="component_method_179">
+                                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                                        <value name="ARG0">
+                                                          <block type="text_join" id="text_join_177">
+                                                            <mutation items="3" />
+                                                            <value name="ADD0">
+                                                              <block type="text" id="text_174">
+                                                                <field name="TEXT">nexus_task_</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="ADD1">
+                                                              <block type="lexical_variable_get" id="lexical_variable_get_175">
+                                                                <field name="VAR">global scanIndex</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="ADD2">
+                                                              <block type="text" id="text_176">
+                                                                <field name="TEXT">_doneDate</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </value>
+                                                        <value name="ARG1">
+                                                          <block type="text" id="text_178">
+                                                            <field name="TEXT"></field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="lexical_variable_set" id="lexical_variable_set_180">
+                                                        <field name="VAR">global scanTitle</field>
+                                                        <value name="VALUE">
+                                                          <block type="component_method" id="component_method_186">
+                                                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                                            <field name="COMPONENT_SELECTOR">Storage</field>
+                                                            <value name="ARG0">
+                                                              <block type="text_join" id="text_join_184">
+                                                                <mutation items="3" />
+                                                                <value name="ADD0">
+                                                                  <block type="text" id="text_181">
+                                                                    <field name="TEXT">nexus_task_</field>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="ADD1">
+                                                                  <block type="lexical_variable_get" id="lexical_variable_get_182">
+                                                                    <field name="VAR">global scanIndex</field>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="ADD2">
+                                                                  <block type="text" id="text_183">
+                                                                    <field name="TEXT">_title</field>
+                                                                  </block>
+                                                                </value>
+                                                              </block>
+                                                            </value>
+                                                            <value name="ARG1">
+                                                              <block type="text" id="text_185">
+                                                                <field name="TEXT"></field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </value>
+                                                        <next>
+                                                          <block type="lexical_variable_set" id="lexical_variable_set_187">
+                                                            <field name="VAR">global scanPriority</field>
+                                                            <value name="VALUE">
+                                                              <block type="component_method" id="component_method_193">
+                                                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                                                <value name="ARG0">
+                                                                  <block type="text_join" id="text_join_191">
+                                                                    <mutation items="3" />
+                                                                    <value name="ADD0">
+                                                                      <block type="text" id="text_188">
+                                                                        <field name="TEXT">nexus_task_</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="ADD1">
+                                                                      <block type="lexical_variable_get" id="lexical_variable_get_189">
+                                                                        <field name="VAR">global scanIndex</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="ADD2">
+                                                                      <block type="text" id="text_190">
+                                                                        <field name="TEXT">_priority</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="ARG1">
+                                                                  <block type="math_number" id="math_number_192">
+                                                                    <field name="NUM">2</field>
+                                                                  </block>
+                                                                </value>
+                                                              </block>
+                                                            </value>
+                                                            <next>
+                                                              <block type="controls_if" id="controls_if_201">
+                                                                <value name="IF0">
+                                                                  <block type="logic_compare" id="logic_compare_196">
+                                                                    <field name="OP">EQ</field>
+                                                                    <value name="A">
+                                                                      <block type="lexical_variable_get" id="lexical_variable_get_194">
+                                                                        <field name="VAR">global scanDone</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="math_number" id="math_number_195">
+                                                                        <field name="NUM">0</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <statement name="DO0">
+                                                                  <block type="lexical_variable_set" id="lexical_variable_set_197">
+                                                                    <field name="VAR">global openCount</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="math_add" id="math_add_198">
+                                                                        <mutation items="2" />
+                                                                        <value name="NUM0">
+                                                                          <block type="lexical_variable_get" id="lexical_variable_get_199">
+                                                                            <field name="VAR">global openCount</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="NUM1">
+                                                                          <block type="math_number" id="math_number_200">
+                                                                            <field name="NUM">1</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                                <next>
+                                                                  <block type="controls_if" id="controls_if_215">
+                                                                    <value name="IF0">
+                                                                      <block type="logic_operation" id="logic_operation_202">
+                                                                        <mutation items="2" />
+                                                                        <field name="OP">AND</field>
+                                                                        <value name="A">
+                                                                          <block type="logic_compare" id="logic_compare_205">
+                                                                            <field name="OP">EQ</field>
+                                                                            <value name="A">
+                                                                              <block type="lexical_variable_get" id="lexical_variable_get_203">
+                                                                                <field name="VAR">global scanDone</field>
+                                                                              </block>
+                                                                            </value>
+                                                                            <value name="B">
+                                                                              <block type="math_number" id="math_number_204">
+                                                                                <field name="NUM">1</field>
+                                                                              </block>
+                                                                            </value>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="B">
+                                                                          <block type="text_compare" id="text_compare_210">
+                                                                            <field name="OP">EQUAL</field>
+                                                                            <value name="TEXT1">
+                                                                              <block type="text_join" id="text_join_207">
+                                                                                <mutation items="1" />
+                                                                                <value name="ADD0">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_206">
+                                                                                    <field name="VAR">global scanDoneDate</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                            <value name="TEXT2">
+                                                                              <block type="text_join" id="text_join_209">
+                                                                                <mutation items="1" />
+                                                                                <value name="ADD0">
+                                                                                  <block type="procedures_callreturn" id="call_208">
+                                                                                    <mutation name="todayKey" />
+                                                                                    <field name="PROCNAME">todayKey</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                    <statement name="DO0">
+                                                                      <block type="lexical_variable_set" id="lexical_variable_set_211">
+                                                                        <field name="VAR">global doneToday</field>
+                                                                        <value name="VALUE">
+                                                                          <block type="math_add" id="math_add_212">
+                                                                            <mutation items="2" />
+                                                                            <value name="NUM0">
+                                                                              <block type="lexical_variable_get" id="lexical_variable_get_213">
+                                                                                <field name="VAR">global doneToday</field>
+                                                                              </block>
+                                                                            </value>
+                                                                            <value name="NUM1">
+                                                                              <block type="math_number" id="math_number_214">
+                                                                                <field name="NUM">1</field>
+                                                                              </block>
+                                                                            </value>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </statement>
+                                                                    <next>
+                                                                      <block type="controls_if" id="controls_if_249">
+                                                                        <value name="IF0">
+                                                                          <block type="logic_operation" id="logic_operation_216">
+                                                                            <mutation items="2" />
+                                                                            <field name="OP">OR</field>
+                                                                            <value name="A">
+                                                                              <block type="logic_compare" id="logic_compare_219">
+                                                                                <field name="OP">EQ</field>
+                                                                                <value name="A">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_217">
+                                                                                    <field name="VAR">global scanDone</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="B">
+                                                                                  <block type="math_number" id="math_number_218">
+                                                                                    <field name="NUM">0</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                            <value name="B">
+                                                                              <block type="component_set_get" id="component_set_get_220">
+                                                                                <mutation component_type="Switch" set_or_get="get" property_name="On" is_generic="false" instance_name="ShowDoneSwitch" />
+                                                                                <field name="COMPONENT_SELECTOR">ShowDoneSwitch</field>
+                                                                                <field name="PROP">On</field>
+                                                                              </block>
+                                                                            </value>
+                                                                          </block>
+                                                                        </value>
+                                                                        <statement name="DO0">
+                                                                          <block type="controls_if" id="controls_if_240">
+                                                                            <mutation else="1" />
+                                                                            <value name="IF0">
+                                                                              <block type="logic_compare" id="logic_compare_223">
+                                                                                <field name="OP">EQ</field>
+                                                                                <value name="A">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_221">
+                                                                                    <field name="VAR">global scanDone</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="B">
+                                                                                  <block type="math_number" id="math_number_222">
+                                                                                    <field name="NUM">1</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                              </block>
+                                                                            </value>
+                                                                            <statement name="DO0">
+                                                                              <block type="lexical_variable_set" id="lexical_variable_set_224">
+                                                                                <field name="VAR">global scanLine</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="text_join" id="text_join_227">
+                                                                                    <mutation items="2" />
+                                                                                    <value name="ADD0">
+                                                                                      <block type="text" id="text_225">
+                                                                                        <field name="TEXT">[DONE] </field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                    <value name="ADD1">
+                                                                                      <block type="lexical_variable_get" id="lexical_variable_get_226">
+                                                                                        <field name="VAR">global scanTitle</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="lexical_variable_set" id="lexical_variable_set_228">
+                                                                                    <field name="VAR">global scanDetail</field>
+                                                                                    <value name="VALUE">
+                                                                                      <block type="text_join" id="text_join_232">
+                                                                                        <mutation items="2" />
+                                                                                        <value name="ADD0">
+                                                                                          <block type="procedures_callreturn" id="call_230">
+                                                                                            <mutation name="priorityName">
+                                                                                              <arg name="p" />
+                                                                                            </mutation>
+                                                                                            <field name="PROCNAME">priorityName</field>
+                                                                                            <value name="ARG0">
+                                                                                              <block type="lexical_variable_get" id="lexical_variable_get_229">
+                                                                                                <field name="VAR">global scanPriority</field>
+                                                                                              </block>
+                                                                                            </value>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <value name="ADD1">
+                                                                                          <block type="text" id="text_231">
+                                                                                            <field name="TEXT"> · completed</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </statement>
+                                                                            <statement name="ELSE">
+                                                                              <block type="lexical_variable_set" id="lexical_variable_set_233">
+                                                                                <field name="VAR">global scanLine</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_234">
+                                                                                    <field name="VAR">global scanTitle</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="lexical_variable_set" id="lexical_variable_set_235">
+                                                                                    <field name="VAR">global scanDetail</field>
+                                                                                    <value name="VALUE">
+                                                                                      <block type="text_join" id="text_join_239">
+                                                                                        <mutation items="2" />
+                                                                                        <value name="ADD0">
+                                                                                          <block type="procedures_callreturn" id="call_237">
+                                                                                            <mutation name="priorityName">
+                                                                                              <arg name="p" />
+                                                                                            </mutation>
+                                                                                            <field name="PROCNAME">priorityName</field>
+                                                                                            <value name="ARG0">
+                                                                                              <block type="lexical_variable_get" id="lexical_variable_get_236">
+                                                                                                <field name="VAR">global scanPriority</field>
+                                                                                              </block>
+                                                                                            </value>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <value name="ADD1">
+                                                                                          <block type="text" id="text_238">
+                                                                                            <field name="TEXT"> priority</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </statement>
+                                                                            <next>
+                                                                              <block type="component_method" id="component_method_244">
+                                                                                <mutation component_type="ListView" is_generic="false" instance_name="TaskList" method_name="AddItem" />
+                                                                                <field name="COMPONENT_SELECTOR">TaskList</field>
+                                                                                <value name="ARG0">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_241">
+                                                                                    <field name="VAR">global scanLine</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="ARG1">
+                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_242">
+                                                                                    <field name="VAR">global scanDetail</field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <value name="ARG2">
+                                                                                  <block type="text" id="text_243">
+                                                                                    <field name="TEXT"></field>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="lexical_variable_set" id="lexical_variable_set_245">
+                                                                                    <field name="VAR">global visibleCount</field>
+                                                                                    <value name="VALUE">
+                                                                                      <block type="math_add" id="math_add_246">
+                                                                                        <mutation items="2" />
+                                                                                        <value name="NUM0">
+                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_247">
+                                                                                            <field name="VAR">global visibleCount</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <value name="NUM1">
+                                                                                          <block type="math_number" id="math_number_248">
+                                                                                            <field name="NUM">1</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </next>
+                                                                          </block>
+                                                                        </statement>
+                                                                      </block>
+                                                                    </next>
+                                                                  </block>
+                                                                </next>
+                                                              </block>
+                                                            </next>
+                                                          </block>
+                                                        </next>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </statement>
+                                            <next>
+                                              <block type="lexical_variable_set" id="lexical_variable_set_251">
+                                                <field name="VAR">global scanIndex</field>
+                                                <value name="VALUE">
+                                                  <block type="math_add" id="math_add_252">
+                                                    <mutation items="2" />
+                                                    <value name="NUM0">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_253">
+                                                        <field name="VAR">global scanIndex</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="NUM1">
+                                                      <block type="math_number" id="math_number_254">
+                                                        <field name="NUM">1</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </statement>
+                                    <next>
+                                      <block type="component_set_get" id="component_set_get_260">
+                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="StatusLabel" />
+                                        <field name="COMPONENT_SELECTOR">StatusLabel</field>
+                                        <field name="PROP">Text</field>
+                                        <value name="VALUE">
+                                          <block type="text_join" id="text_join_259">
+                                            <mutation items="4" />
+                                            <value name="ADD0">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_255">
+                                                <field name="VAR">global openCount</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD1">
+                                              <block type="text" id="text_256">
+                                                <field name="TEXT"> open · </field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD2">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_257">
+                                                <field name="VAR">global doneToday</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD3">
+                                              <block type="text" id="text_258">
+                                                <field name="TEXT"> done today</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="controls_if" id="controls_if_268">
+                                            <mutation else="1" />
+                                            <value name="IF0">
+                                              <block type="logic_compare" id="logic_compare_263">
+                                                <field name="OP">EQ</field>
+                                                <value name="A">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_261">
+                                                    <field name="VAR">global visibleCount</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="math_number" id="math_number_262">
+                                                    <field name="NUM">0</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <statement name="DO0">
+                                              <block type="component_set_get" id="component_set_get_265">
+                                                <mutation component_type="Label" set_or_get="set" property_name="Visible" is_generic="false" instance_name="EmptyLabel" />
+                                                <field name="COMPONENT_SELECTOR">EmptyLabel</field>
+                                                <field name="PROP">Visible</field>
+                                                <value name="VALUE">
+                                                  <block type="logic_boolean" id="logic_boolean_264">
+                                                    <field name="BOOL">TRUE</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </statement>
+                                            <statement name="ELSE">
+                                              <block type="component_set_get" id="component_set_get_267">
+                                                <mutation component_type="Label" set_or_get="set" property_name="Visible" is_generic="false" instance_name="EmptyLabel" />
+                                                <field name="COMPONENT_SELECTOR">EmptyLabel</field>
+                                                <field name="PROP">Visible</field>
+                                                <value name="VALUE">
+                                                  <block type="logic_boolean" id="logic_boolean_266">
+                                                    <field name="BOOL">FALSE</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </statement>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defreturn" id="proc_327" x="840" y="3240">
+    <mutation>
+      <arg name="position" />
+    </mutation>
+    <field name="NAME">idAtPosition</field>
+    <field name="VAR0">position</field>
+    <value name="RETURN">
+      <block type="lexical_variable_get" id="lexical_variable_get_326">
+        <field name="VAR">global foundId</field>
+      </block>
+    </value>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_270">
+        <field name="VAR">global foundId</field>
+        <value name="VALUE">
+          <block type="math_number" id="math_number_271">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_272">
+            <field name="VAR">global scanPosition</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_273">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_274">
+                <field name="VAR">global taskCount</field>
+                <value name="VALUE">
+                  <block type="component_method" id="component_method_277">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text" id="text_275">
+                        <field name="TEXT">nexus_task_count</field>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_276">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="lexical_variable_set" id="lexical_variable_set_278">
+                    <field name="VAR">global scanIndex</field>
+                    <value name="VALUE">
+                      <block type="math_number" id="math_number_279">
+                        <field name="NUM">1</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="controls_while" id="controls_while_280">
+                        <value name="TEST">
+                          <block type="logic_operation" id="logic_operation_281">
+                            <mutation items="2" />
+                            <field name="OP">AND</field>
+                            <value name="A">
+                              <block type="math_compare" id="math_compare_282">
+                                <field name="OP">LTE</field>
+                                <value name="A">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_283">
+                                    <field name="VAR">global scanIndex</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_284">
+                                    <field name="VAR">global taskCount</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <value name="B">
+                              <block type="logic_compare" id="logic_compare_287">
+                                <field name="OP">EQ</field>
+                                <value name="A">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_285">
+                                    <field name="VAR">global foundId</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="math_number" id="math_number_286">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <statement name="DO">
+                          <block type="lexical_variable_set" id="lexical_variable_set_288">
+                            <field name="VAR">global scanActive</field>
+                            <value name="VALUE">
+                              <block type="component_method" id="component_method_294">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text_join" id="text_join_292">
+                                    <mutation items="3" />
+                                    <value name="ADD0">
+                                      <block type="text" id="text_289">
+                                        <field name="TEXT">nexus_task_</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_290">
+                                        <field name="VAR">global scanIndex</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD2">
+                                      <block type="text" id="text_291">
+                                        <field name="TEXT">_active</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="math_number" id="math_number_293">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="controls_if" id="controls_if_321">
+                                <value name="IF0">
+                                  <block type="logic_compare" id="logic_compare_297">
+                                    <field name="OP">EQ</field>
+                                    <value name="A">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_295">
+                                        <field name="VAR">global scanActive</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="math_number" id="math_number_296">
+                                        <field name="NUM">1</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <statement name="DO0">
+                                  <block type="lexical_variable_set" id="lexical_variable_set_298">
+                                    <field name="VAR">global scanDone</field>
+                                    <value name="VALUE">
+                                      <block type="component_method" id="component_method_304">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text_join" id="text_join_302">
+                                            <mutation items="3" />
+                                            <value name="ADD0">
+                                              <block type="text" id="text_299">
+                                                <field name="TEXT">nexus_task_</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD1">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_300">
+                                                <field name="VAR">global scanIndex</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD2">
+                                              <block type="text" id="text_301">
+                                                <field name="TEXT">_done</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="math_number" id="math_number_303">
+                                            <field name="NUM">0</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="controls_if" id="controls_if_320">
+                                        <value name="IF0">
+                                          <block type="logic_operation" id="logic_operation_305">
+                                            <mutation items="2" />
+                                            <field name="OP">OR</field>
+                                            <value name="A">
+                                              <block type="logic_compare" id="logic_compare_308">
+                                                <field name="OP">EQ</field>
+                                                <value name="A">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_306">
+                                                    <field name="VAR">global scanDone</field>
+                                                  </block>
+                                                </value>
+                                                <value name="B">
+                                                  <block type="math_number" id="math_number_307">
+                                                    <field name="NUM">0</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="component_set_get" id="component_set_get_309">
+                                                <mutation component_type="Switch" set_or_get="get" property_name="On" is_generic="false" instance_name="ShowDoneSwitch" />
+                                                <field name="COMPONENT_SELECTOR">ShowDoneSwitch</field>
+                                                <field name="PROP">On</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <statement name="DO0">
+                                          <block type="lexical_variable_set" id="lexical_variable_set_310">
+                                            <field name="VAR">global scanPosition</field>
+                                            <value name="VALUE">
+                                              <block type="math_add" id="math_add_311">
+                                                <mutation items="2" />
+                                                <value name="NUM0">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_312">
+                                                    <field name="VAR">global scanPosition</field>
+                                                  </block>
+                                                </value>
+                                                <value name="NUM1">
+                                                  <block type="math_number" id="math_number_313">
+                                                    <field name="NUM">1</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <next>
+                                              <block type="controls_if" id="controls_if_319">
+                                                <value name="IF0">
+                                                  <block type="logic_compare" id="logic_compare_316">
+                                                    <field name="OP">EQ</field>
+                                                    <value name="A">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_314">
+                                                        <field name="VAR">global scanPosition</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_315">
+                                                        <field name="VAR">position</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_317">
+                                                    <field name="VAR">global foundId</field>
+                                                    <value name="VALUE">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_318">
+                                                        <field name="VAR">global scanIndex</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </statement>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="lexical_variable_set" id="lexical_variable_set_322">
+                                    <field name="VAR">global scanIndex</field>
+                                    <value name="VALUE">
+                                      <block type="math_add" id="math_add_323">
+                                        <mutation items="2" />
+                                        <value name="NUM0">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_324">
+                                            <field name="VAR">global scanIndex</field>
+                                          </block>
+                                        </value>
+                                        <value name="NUM1">
+                                          <block type="math_number" id="math_number_325">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </statement>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_369" x="40" y="3560">
+    <mutation>
+      <arg name="taskId" />
+    </mutation>
+    <field name="NAME">toggleDone</field>
+    <field name="VAR0">taskId</field>
+    <statement name="STACK">
+      <block type="controls_if" id="controls_if_368">
+        <value name="IF0">
+          <block type="math_compare" id="math_compare_328">
+            <field name="OP">GT</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_329">
+                <field name="VAR">taskId</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_330">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <block type="lexical_variable_set" id="lexical_variable_set_331">
+            <field name="VAR">global scanDone</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_337">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text_join" id="text_join_335">
+                    <mutation items="3" />
+                    <value name="ADD0">
+                      <block type="text" id="text_332">
+                        <field name="TEXT">nexus_task_</field>
+                      </block>
+                    </value>
+                    <value name="ADD1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_333">
+                        <field name="VAR">taskId</field>
+                      </block>
+                    </value>
+                    <value name="ADD2">
+                      <block type="text" id="text_334">
+                        <field name="TEXT">_done</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="math_number" id="math_number_336">
+                    <field name="NUM">0</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="controls_if_367">
+                <mutation else="1" />
+                <value name="IF0">
+                  <block type="logic_compare" id="logic_compare_340">
+                    <field name="OP">EQ</field>
+                    <value name="A">
+                      <block type="lexical_variable_get" id="lexical_variable_get_338">
+                        <field name="VAR">global scanDone</field>
+                      </block>
+                    </value>
+                    <value name="B">
+                      <block type="math_number" id="math_number_339">
+                        <field name="NUM">1</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="component_method" id="component_method_346">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_344">
+                        <mutation items="3" />
+                        <value name="ADD0">
+                          <block type="text" id="text_341">
+                            <field name="TEXT">nexus_task_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_342">
+                            <field name="VAR">taskId</field>
+                          </block>
+                        </value>
+                        <value name="ADD2">
+                          <block type="text" id="text_343">
+                            <field name="TEXT">_done</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_345">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_method" id="component_method_352">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text_join" id="text_join_350">
+                            <mutation items="3" />
+                            <value name="ADD0">
+                              <block type="text" id="text_347">
+                                <field name="TEXT">nexus_task_</field>
+                              </block>
+                            </value>
+                            <value name="ADD1">
+                              <block type="lexical_variable_get" id="lexical_variable_get_348">
+                                <field name="VAR">taskId</field>
+                              </block>
+                            </value>
+                            <value name="ADD2">
+                              <block type="text" id="text_349">
+                                <field name="TEXT">_doneDate</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="text" id="text_351">
+                            <field name="TEXT"></field>
+                          </block>
+                        </value>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+                <statement name="ELSE">
+                  <block type="component_method" id="component_method_358">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_356">
+                        <mutation items="3" />
+                        <value name="ADD0">
+                          <block type="text" id="text_353">
+                            <field name="TEXT">nexus_task_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_354">
+                            <field name="VAR">taskId</field>
+                          </block>
+                        </value>
+                        <value name="ADD2">
+                          <block type="text" id="text_355">
+                            <field name="TEXT">_done</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_357">
+                        <field name="NUM">1</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_method" id="component_method_364">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text_join" id="text_join_362">
+                            <mutation items="3" />
+                            <value name="ADD0">
+                              <block type="text" id="text_359">
+                                <field name="TEXT">nexus_task_</field>
+                              </block>
+                            </value>
+                            <value name="ADD1">
+                              <block type="lexical_variable_get" id="lexical_variable_get_360">
+                                <field name="VAR">taskId</field>
+                              </block>
+                            </value>
+                            <value name="ADD2">
+                              <block type="text" id="text_361">
+                                <field name="TEXT">_doneDate</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="procedures_callreturn" id="call_363">
+                            <mutation name="todayKey" />
+                            <field name="PROCNAME">todayKey</field>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="component_method" id="component_method_366">
+                            <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                            <field name="COMPONENT_SELECTOR">Notifier</field>
+                            <value name="ARG0">
+                              <block type="text" id="text_365">
+                                <field name="TEXT">Task complete. Nice work!</field>
+                              </block>
+                            </value>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+              </block>
+            </next>
+          </block>
+        </statement>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_426" x="440" y="3560">
+    <mutation />
+    <field name="NAME">addTask</field>
+    <statement name="STACK">
+      <block type="procedures_callnoreturn" id="call_370">
+        <mutation name="syncDay" />
+        <field name="PROCNAME">syncDay</field>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_371">
+            <field name="VAR">global taskTitle</field>
+            <value name="VALUE">
+              <block type="procedures_callreturn" id="call_373">
+                <mutation name="trimText">
+                  <arg name="t" />
+                </mutation>
+                <field name="PROCNAME">trimText</field>
+                <value name="ARG0">
+                  <block type="component_set_get" id="component_set_get_372">
+                    <mutation component_type="TextBox" set_or_get="get" property_name="Text" is_generic="false" instance_name="TaskInput" />
+                    <field name="COMPONENT_SELECTOR">TaskInput</field>
+                    <field name="PROP">Text</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="controls_if_425">
+                <mutation else="1" />
+                <value name="IF0">
+                  <block type="text_compare" id="text_compare_376">
+                    <field name="OP">EQUAL</field>
+                    <value name="TEXT1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_374">
+                        <field name="VAR">global taskTitle</field>
+                      </block>
+                    </value>
+                    <value name="TEXT2">
+                      <block type="text" id="text_375">
+                        <field name="TEXT"></field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="component_method" id="component_method_378">
+                    <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                    <field name="COMPONENT_SELECTOR">Notifier</field>
+                    <value name="ARG0">
+                      <block type="text" id="text_377">
+                        <field name="TEXT">Type a task first</field>
+                      </block>
+                    </value>
+                  </block>
+                </statement>
+                <statement name="ELSE">
+                  <block type="lexical_variable_set" id="lexical_variable_set_379">
+                    <field name="VAR">global newId</field>
+                    <value name="VALUE">
+                      <block type="math_add" id="math_add_380">
+                        <mutation items="2" />
+                        <value name="NUM0">
+                          <block type="component_method" id="component_method_383">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text" id="text_381">
+                                <field name="TEXT">nexus_task_count</field>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="math_number" id="math_number_382">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <value name="NUM1">
+                          <block type="math_number" id="math_number_384">
+                            <field name="NUM">1</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_method" id="component_method_387">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text" id="text_385">
+                            <field name="TEXT">nexus_task_count</field>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_386">
+                            <field name="VAR">global newId</field>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="component_method" id="component_method_393">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text_join" id="text_join_391">
+                                <mutation items="3" />
+                                <value name="ADD0">
+                                  <block type="text" id="text_388">
+                                    <field name="TEXT">nexus_task_</field>
+                                  </block>
+                                </value>
+                                <value name="ADD1">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_389">
+                                    <field name="VAR">global newId</field>
+                                  </block>
+                                </value>
+                                <value name="ADD2">
+                                  <block type="text" id="text_390">
+                                    <field name="TEXT">_title</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="lexical_variable_get" id="lexical_variable_get_392">
+                                <field name="VAR">global taskTitle</field>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="component_method" id="component_method_399">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text_join" id="text_join_397">
+                                    <mutation items="3" />
+                                    <value name="ADD0">
+                                      <block type="text" id="text_394">
+                                        <field name="TEXT">nexus_task_</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_395">
+                                        <field name="VAR">global newId</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD2">
+                                      <block type="text" id="text_396">
+                                        <field name="TEXT">_priority</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_398">
+                                    <field name="VAR">global currentPriority</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="component_method" id="component_method_405">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text_join" id="text_join_403">
+                                        <mutation items="3" />
+                                        <value name="ADD0">
+                                          <block type="text" id="text_400">
+                                            <field name="TEXT">nexus_task_</field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD1">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_401">
+                                            <field name="VAR">global newId</field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD2">
+                                          <block type="text" id="text_402">
+                                            <field name="TEXT">_done</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="math_number" id="math_number_404">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="component_method" id="component_method_411">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text_join" id="text_join_409">
+                                            <mutation items="3" />
+                                            <value name="ADD0">
+                                              <block type="text" id="text_406">
+                                                <field name="TEXT">nexus_task_</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD1">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_407">
+                                                <field name="VAR">global newId</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD2">
+                                              <block type="text" id="text_408">
+                                                <field name="TEXT">_active</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="math_number" id="math_number_410">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                        <next>
+                                          <block type="component_method" id="component_method_417">
+                                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                            <field name="COMPONENT_SELECTOR">Storage</field>
+                                            <value name="ARG0">
+                                              <block type="text_join" id="text_join_415">
+                                                <mutation items="3" />
+                                                <value name="ADD0">
+                                                  <block type="text" id="text_412">
+                                                    <field name="TEXT">nexus_task_</field>
+                                                  </block>
+                                                </value>
+                                                <value name="ADD1">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_413">
+                                                    <field name="VAR">global newId</field>
+                                                  </block>
+                                                </value>
+                                                <value name="ADD2">
+                                                  <block type="text" id="text_414">
+                                                    <field name="TEXT">_doneDate</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <value name="ARG1">
+                                              <block type="text" id="text_416">
+                                                <field name="TEXT"></field>
+                                              </block>
+                                            </value>
+                                            <next>
+                                              <block type="component_set_get" id="component_set_get_419">
+                                                <mutation component_type="TextBox" set_or_get="set" property_name="Text" is_generic="false" instance_name="TaskInput" />
+                                                <field name="COMPONENT_SELECTOR">TaskInput</field>
+                                                <field name="PROP">Text</field>
+                                                <value name="VALUE">
+                                                  <block type="text" id="text_418">
+                                                    <field name="TEXT"></field>
+                                                  </block>
+                                                </value>
+                                                <next>
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_420">
+                                                    <field name="VAR">global selectedId</field>
+                                                    <value name="VALUE">
+                                                      <block type="math_number" id="math_number_421">
+                                                        <field name="NUM">0</field>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="procedures_callnoreturn" id="call_422">
+                                                        <mutation name="refreshTaskList" />
+                                                        <field name="PROCNAME">refreshTaskList</field>
+                                                        <next>
+                                                          <block type="component_method" id="component_method_424">
+                                                            <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                                                            <field name="COMPONENT_SELECTOR">Notifier</field>
+                                                            <value name="ARG0">
+                                                              <block type="text" id="text_423">
+                                                                <field name="TEXT">Task added</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </next>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_444" x="840" y="3560">
+    <mutation />
+    <field name="NAME">deleteSelected</field>
+    <statement name="STACK">
+      <block type="controls_if" id="controls_if_443">
+        <mutation else="1" />
+        <value name="IF0">
+          <block type="math_compare" id="math_compare_427">
+            <field name="OP">GT</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_428">
+                <field name="VAR">global selectedId</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_429">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <block type="component_method" id="component_method_435">
+            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+            <field name="COMPONENT_SELECTOR">Storage</field>
+            <value name="ARG0">
+              <block type="text_join" id="text_join_433">
+                <mutation items="3" />
+                <value name="ADD0">
+                  <block type="text" id="text_430">
+                    <field name="TEXT">nexus_task_</field>
+                  </block>
+                </value>
+                <value name="ADD1">
+                  <block type="lexical_variable_get" id="lexical_variable_get_431">
+                    <field name="VAR">global selectedId</field>
+                  </block>
+                </value>
+                <value name="ADD2">
+                  <block type="text" id="text_432">
+                    <field name="TEXT">_active</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <value name="ARG1">
+              <block type="math_number" id="math_number_434">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_436">
+                <field name="VAR">global selectedId</field>
+                <value name="VALUE">
+                  <block type="math_number" id="math_number_437">
+                    <field name="NUM">0</field>
+                  </block>
+                </value>
+                <next>
+                  <block type="procedures_callnoreturn" id="call_438">
+                    <mutation name="refreshTaskList" />
+                    <field name="PROCNAME">refreshTaskList</field>
+                    <next>
+                      <block type="component_method" id="component_method_440">
+                        <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                        <field name="COMPONENT_SELECTOR">Notifier</field>
+                        <value name="ARG0">
+                          <block type="text" id="text_439">
+                            <field name="TEXT">Task deleted</field>
+                          </block>
+                        </value>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </statement>
+        <statement name="ELSE">
+          <block type="component_method" id="component_method_442">
+            <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+            <field name="COMPONENT_SELECTOR">Notifier</field>
+            <value name="ARG0">
+              <block type="text" id="text_441">
+                <field name="TEXT">Tap a task first</field>
+              </block>
+            </value>
+          </block>
+        </statement>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_507" x="40" y="3880">
+    <mutation />
+    <field name="NAME">clearCompleted</field>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_445">
+        <field name="VAR">global deleteCount</field>
+        <value name="VALUE">
+          <block type="math_number" id="math_number_446">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_447">
+            <field name="VAR">global taskCount</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_450">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text" id="text_448">
+                    <field name="TEXT">nexus_task_count</field>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="math_number" id="math_number_449">
+                    <field name="NUM">0</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_451">
+                <field name="VAR">global scanIndex</field>
+                <value name="VALUE">
+                  <block type="math_number" id="math_number_452">
+                    <field name="NUM">1</field>
+                  </block>
+                </value>
+                <next>
+                  <block type="controls_while" id="controls_while_453">
+                    <value name="TEST">
+                      <block type="math_compare" id="math_compare_454">
+                        <field name="OP">LTE</field>
+                        <value name="A">
+                          <block type="lexical_variable_get" id="lexical_variable_get_455">
+                            <field name="VAR">global scanIndex</field>
+                          </block>
+                        </value>
+                        <value name="B">
+                          <block type="lexical_variable_get" id="lexical_variable_get_456">
+                            <field name="VAR">global taskCount</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <statement name="DO">
+                      <block type="lexical_variable_set" id="lexical_variable_set_457">
+                        <field name="VAR">global scanActive</field>
+                        <value name="VALUE">
+                          <block type="component_method" id="component_method_463">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text_join" id="text_join_461">
+                                <mutation items="3" />
+                                <value name="ADD0">
+                                  <block type="text" id="text_458">
+                                    <field name="TEXT">nexus_task_</field>
+                                  </block>
+                                </value>
+                                <value name="ADD1">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_459">
+                                    <field name="VAR">global scanIndex</field>
+                                  </block>
+                                </value>
+                                <value name="ADD2">
+                                  <block type="text" id="text_460">
+                                    <field name="TEXT">_active</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="math_number" id="math_number_462">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="lexical_variable_set" id="lexical_variable_set_464">
+                            <field name="VAR">global scanDone</field>
+                            <value name="VALUE">
+                              <block type="component_method" id="component_method_470">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text_join" id="text_join_468">
+                                    <mutation items="3" />
+                                    <value name="ADD0">
+                                      <block type="text" id="text_465">
+                                        <field name="TEXT">nexus_task_</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_466">
+                                        <field name="VAR">global scanIndex</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD2">
+                                      <block type="text" id="text_467">
+                                        <field name="TEXT">_done</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="math_number" id="math_number_469">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="controls_if" id="controls_if_488">
+                                <value name="IF0">
+                                  <block type="logic_operation" id="logic_operation_471">
+                                    <mutation items="2" />
+                                    <field name="OP">AND</field>
+                                    <value name="A">
+                                      <block type="logic_compare" id="logic_compare_474">
+                                        <field name="OP">EQ</field>
+                                        <value name="A">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_472">
+                                            <field name="VAR">global scanActive</field>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="math_number" id="math_number_473">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="logic_compare" id="logic_compare_477">
+                                        <field name="OP">EQ</field>
+                                        <value name="A">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_475">
+                                            <field name="VAR">global scanDone</field>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="math_number" id="math_number_476">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <statement name="DO0">
+                                  <block type="component_method" id="component_method_483">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text_join" id="text_join_481">
+                                        <mutation items="3" />
+                                        <value name="ADD0">
+                                          <block type="text" id="text_478">
+                                            <field name="TEXT">nexus_task_</field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD1">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_479">
+                                            <field name="VAR">global scanIndex</field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD2">
+                                          <block type="text" id="text_480">
+                                            <field name="TEXT">_active</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="math_number" id="math_number_482">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="lexical_variable_set" id="lexical_variable_set_484">
+                                        <field name="VAR">global deleteCount</field>
+                                        <value name="VALUE">
+                                          <block type="math_add" id="math_add_485">
+                                            <mutation items="2" />
+                                            <value name="NUM0">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_486">
+                                                <field name="VAR">global deleteCount</field>
+                                              </block>
+                                            </value>
+                                            <value name="NUM1">
+                                              <block type="math_number" id="math_number_487">
+                                                <field name="NUM">1</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="lexical_variable_set" id="lexical_variable_set_489">
+                                    <field name="VAR">global scanIndex</field>
+                                    <value name="VALUE">
+                                      <block type="math_add" id="math_add_490">
+                                        <mutation items="2" />
+                                        <value name="NUM0">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_491">
+                                            <field name="VAR">global scanIndex</field>
+                                          </block>
+                                        </value>
+                                        <value name="NUM1">
+                                          <block type="math_number" id="math_number_492">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </statement>
+                    <next>
+                      <block type="lexical_variable_set" id="lexical_variable_set_493">
+                        <field name="VAR">global selectedId</field>
+                        <value name="VALUE">
+                          <block type="math_number" id="math_number_494">
+                            <field name="NUM">0</field>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="procedures_callnoreturn" id="call_495">
+                            <mutation name="refreshTaskList" />
+                            <field name="PROCNAME">refreshTaskList</field>
+                            <next>
+                              <block type="controls_if" id="controls_if_506">
+                                <mutation else="1" />
+                                <value name="IF0">
+                                  <block type="math_compare" id="math_compare_496">
+                                    <field name="OP">GT</field>
+                                    <value name="A">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_497">
+                                        <field name="VAR">global deleteCount</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="math_number" id="math_number_498">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <statement name="DO0">
+                                  <block type="component_method" id="component_method_503">
+                                    <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                                    <field name="COMPONENT_SELECTOR">Notifier</field>
+                                    <value name="ARG0">
+                                      <block type="text_join" id="text_join_502">
+                                        <mutation items="3" />
+                                        <value name="ADD0">
+                                          <block type="text" id="text_499">
+                                            <field name="TEXT">Cleared </field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD1">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_500">
+                                            <field name="VAR">global deleteCount</field>
+                                          </block>
+                                        </value>
+                                        <value name="ADD2">
+                                          <block type="text" id="text_501">
+                                            <field name="TEXT"> completed tasks</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </statement>
+                                <statement name="ELSE">
+                                  <block type="component_method" id="component_method_505">
+                                    <mutation component_type="Notifier" is_generic="false" instance_name="Notifier" method_name="ShowAlert" />
+                                    <field name="COMPONENT_SELECTOR">Notifier</field>
+                                    <value name="ARG0">
+                                      <block type="text" id="text_504">
+                                        <field name="TEXT">No completed tasks to clear</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </statement>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_518" x="440" y="3880">
+    <mutation component_type="Form" is_generic="false" instance_name="Screen2" event_name="Initialize" />
+    <field name="COMPONENT_SELECTOR">Screen2</field>
+    <statement name="DO">
+      <block type="lexical_variable_set" id="lexical_variable_set_508">
+        <field name="VAR">global selectedId</field>
+        <value name="VALUE">
+          <block type="math_number" id="math_number_509">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_510">
+            <field name="VAR">global currentPriority</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_511">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+            <next>
+              <block type="component_set_get" id="component_set_get_516">
+                <mutation component_type="Button" set_or_get="set" property_name="Text" is_generic="false" instance_name="PriorityButton" />
+                <field name="COMPONENT_SELECTOR">PriorityButton</field>
+                <field name="PROP">Text</field>
+                <value name="VALUE">
+                  <block type="text_join" id="text_join_515">
+                    <mutation items="2" />
+                    <value name="ADD0">
+                      <block type="text" id="text_512">
+                        <field name="TEXT">Priority: </field>
+                      </block>
+                    </value>
+                    <value name="ADD1">
+                      <block type="procedures_callreturn" id="call_514">
+                        <mutation name="priorityName">
+                          <arg name="p" />
+                        </mutation>
+                        <field name="PROCNAME">priorityName</field>
+                        <value name="ARG0">
+                          <block type="lexical_variable_get" id="lexical_variable_get_513">
+                            <field name="VAR">global currentPriority</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="procedures_callnoreturn" id="call_517">
+                    <mutation name="refreshTaskList" />
+                    <field name="PROCNAME">refreshTaskList</field>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_537" x="840" y="3880">
+    <mutation component_type="Button" is_generic="false" instance_name="PriorityButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">PriorityButton</field>
+    <statement name="DO">
+      <block type="controls_if" id="controls_if_531">
+        <mutation elseif="1" else="1" />
+        <value name="IF0">
+          <block type="logic_compare" id="logic_compare_521">
+            <field name="OP">EQ</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_519">
+                <field name="VAR">global currentPriority</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_520">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <value name="IF1">
+          <block type="logic_compare" id="logic_compare_526">
+            <field name="OP">EQ</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_524">
+                <field name="VAR">global currentPriority</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_525">
+                <field name="NUM">2</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <block type="lexical_variable_set" id="lexical_variable_set_522">
+            <field name="VAR">global currentPriority</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_523">
+                <field name="NUM">2</field>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <statement name="DO1">
+          <block type="lexical_variable_set" id="lexical_variable_set_527">
+            <field name="VAR">global currentPriority</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_528">
+                <field name="NUM">3</field>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <statement name="ELSE">
+          <block type="lexical_variable_set" id="lexical_variable_set_529">
+            <field name="VAR">global currentPriority</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_530">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <next>
+          <block type="component_set_get" id="component_set_get_536">
+            <mutation component_type="Button" set_or_get="set" property_name="Text" is_generic="false" instance_name="PriorityButton" />
+            <field name="COMPONENT_SELECTOR">PriorityButton</field>
+            <field name="PROP">Text</field>
+            <value name="VALUE">
+              <block type="text_join" id="text_join_535">
+                <mutation items="2" />
+                <value name="ADD0">
+                  <block type="text" id="text_532">
+                    <field name="TEXT">Priority: </field>
+                  </block>
+                </value>
+                <value name="ADD1">
+                  <block type="procedures_callreturn" id="call_534">
+                    <mutation name="priorityName">
+                      <arg name="p" />
+                    </mutation>
+                    <field name="PROCNAME">priorityName</field>
+                    <value name="ARG0">
+                      <block type="lexical_variable_get" id="lexical_variable_get_533">
+                        <field name="VAR">global currentPriority</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+              </block>
+            </value>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_539" x="40" y="4200">
+    <mutation component_type="Button" is_generic="false" instance_name="AddButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">AddButton</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_538">
+        <mutation name="addTask" />
+        <field name="PROCNAME">addTask</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_541" x="440" y="4200">
+    <mutation component_type="Switch" is_generic="false" instance_name="ShowDoneSwitch" event_name="Changed" />
+    <field name="COMPONENT_SELECTOR">ShowDoneSwitch</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_540">
+        <mutation name="refreshTaskList" />
+        <field name="PROCNAME">refreshTaskList</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_548" x="840" y="4200">
+    <mutation component_type="ListView" is_generic="false" instance_name="TaskList" event_name="AfterPicking" />
+    <field name="COMPONENT_SELECTOR">TaskList</field>
+    <statement name="DO">
+      <block type="lexical_variable_set" id="lexical_variable_set_542">
+        <field name="VAR">global selectedId</field>
+        <value name="VALUE">
+          <block type="procedures_callreturn" id="call_544">
+            <mutation name="idAtPosition">
+              <arg name="position" />
+            </mutation>
+            <field name="PROCNAME">idAtPosition</field>
+            <value name="ARG0">
+              <block type="component_set_get" id="component_set_get_543">
+                <mutation component_type="ListView" set_or_get="get" property_name="SelectionIndex" is_generic="false" instance_name="TaskList" />
+                <field name="COMPONENT_SELECTOR">TaskList</field>
+                <field name="PROP">SelectionIndex</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <next>
+          <block type="procedures_callnoreturn" id="call_546">
+            <mutation name="toggleDone">
+              <arg name="taskId" />
+            </mutation>
+            <field name="PROCNAME">toggleDone</field>
+            <value name="ARG0">
+              <block type="lexical_variable_get" id="lexical_variable_get_545">
+                <field name="VAR">global selectedId</field>
+              </block>
+            </value>
+            <next>
+              <block type="procedures_callnoreturn" id="call_547">
+                <mutation name="refreshTaskList" />
+                <field name="PROCNAME">refreshTaskList</field>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_550" x="40" y="4520">
+    <mutation component_type="Button" is_generic="false" instance_name="DeleteButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">DeleteButton</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_549">
+        <mutation name="deleteSelected" />
+        <field name="PROCNAME">deleteSelected</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_552" x="440" y="4520">
+    <mutation component_type="Button" is_generic="false" instance_name="ClearDoneButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">ClearDoneButton</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_551">
+        <mutation name="clearCompleted" />
+        <field name="PROCNAME">clearCompleted</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_553" x="840" y="4520">
+    <mutation component_type="Button" is_generic="false" instance_name="BackButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">BackButton</field>
+    <statement name="DO">
+      <block type="controls_closeScreen" id="raw_close_tasks_button" />
+    </statement>
+  </block>
+  <block type="component_event" id="event_554" x="40" y="4840">
+    <mutation component_type="Form" is_generic="false" instance_name="Screen2" event_name="BackPressed" />
+    <field name="COMPONENT_SELECTOR">Screen2</field>
+    <statement name="DO">
+      <block type="controls_closeScreen" id="raw_close_tasks_back" />
+    </statement>
+  </block>
+</xml>

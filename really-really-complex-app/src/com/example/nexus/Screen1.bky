@@ -1,0 +1,1656 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+  <block type="global_declaration" id="global_1" x="40" y="40">
+    <field name="NAME">coreDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_2">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_3" x="440" y="40">
+    <field name="NAME">coreStored</field>
+    <value name="VALUE">
+      <block type="text" id="text_4">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_5" x="840" y="40">
+    <field name="NAME">coreOldMinutes</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_6">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_7" x="40" y="360">
+    <field name="NAME">coreOldSessions</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_8">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_9" x="440" y="360">
+    <field name="NAME">coreIndex</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_10">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_11" x="840" y="360">
+    <field name="NAME">coreOldDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_12">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_13" x="40" y="680">
+    <field name="NAME">coreOldMin</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_14">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="procedures_defreturn" id="proc_18" x="440" y="680">
+    <mutation />
+    <field name="NAME">todayKey</field>
+    <value name="RETURN">
+      <block type="component_method" id="component_method_17">
+        <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="FormatDate" />
+        <field name="COMPONENT_SELECTOR">Clock</field>
+        <value name="ARG0">
+          <block type="component_method" id="component_method_15">
+            <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="Now" />
+            <field name="COMPONENT_SELECTOR">Clock</field>
+          </block>
+        </value>
+        <value name="ARG1">
+          <block type="text" id="text_16">
+            <field name="TEXT">yyyy-MM-dd</field>
+          </block>
+        </value>
+      </block>
+    </value>
+    <statement name="STACK"></statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_53" x="840" y="680">
+    <mutation />
+    <field name="NAME">shiftHistory</field>
+    <statement name="STACK">
+      <block type="controls_forEach" id="controls_forEach_52">
+        <field name="VAR">coreIndex</field>
+        <value name="LIST">
+          <block type="lists_create_with" id="lists_create_with_25">
+            <mutation items="6" />
+            <value name="ADD0">
+              <block type="math_number" id="math_number_19">
+                <field name="NUM">5</field>
+              </block>
+            </value>
+            <value name="ADD1">
+              <block type="math_number" id="math_number_20">
+                <field name="NUM">4</field>
+              </block>
+            </value>
+            <value name="ADD2">
+              <block type="math_number" id="math_number_21">
+                <field name="NUM">3</field>
+              </block>
+            </value>
+            <value name="ADD3">
+              <block type="math_number" id="math_number_22">
+                <field name="NUM">2</field>
+              </block>
+            </value>
+            <value name="ADD4">
+              <block type="math_number" id="math_number_23">
+                <field name="NUM">1</field>
+              </block>
+            </value>
+            <value name="ADD5">
+              <block type="math_number" id="math_number_24">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO">
+          <block type="lexical_variable_set" id="lexical_variable_set_26">
+            <field name="VAR">global coreOldDate</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_31">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text_join" id="text_join_29">
+                    <mutation items="2" />
+                    <value name="ADD0">
+                      <block type="text" id="text_27">
+                        <field name="TEXT">nexus_hist_date_</field>
+                      </block>
+                    </value>
+                    <value name="ADD1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_28">
+                        <field name="VAR">coreIndex</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="text" id="text_30">
+                    <field name="TEXT"></field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_32">
+                <field name="VAR">global coreOldMin</field>
+                <value name="VALUE">
+                  <block type="component_method" id="component_method_37">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_35">
+                        <mutation items="2" />
+                        <value name="ADD0">
+                          <block type="text" id="text_33">
+                            <field name="TEXT">nexus_hist_min_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_34">
+                            <field name="VAR">coreIndex</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_36">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="component_method" id="component_method_44">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text_join" id="text_join_42">
+                        <mutation items="2" />
+                        <value name="ADD0">
+                          <block type="text" id="text_38">
+                            <field name="TEXT">nexus_hist_date_</field>
+                          </block>
+                        </value>
+                        <value name="ADD1">
+                          <block type="math_add" id="math_add_39">
+                            <mutation items="2" />
+                            <value name="NUM0">
+                              <block type="lexical_variable_get" id="lexical_variable_get_40">
+                                <field name="VAR">coreIndex</field>
+                              </block>
+                            </value>
+                            <value name="NUM1">
+                              <block type="math_number" id="math_number_41">
+                                <field name="NUM">1</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="lexical_variable_get" id="lexical_variable_get_43">
+                        <field name="VAR">global coreOldDate</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="component_method" id="component_method_51">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text_join" id="text_join_49">
+                            <mutation items="2" />
+                            <value name="ADD0">
+                              <block type="text" id="text_45">
+                                <field name="TEXT">nexus_hist_min_</field>
+                              </block>
+                            </value>
+                            <value name="ADD1">
+                              <block type="math_add" id="math_add_46">
+                                <mutation items="2" />
+                                <value name="NUM0">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_47">
+                                    <field name="VAR">coreIndex</field>
+                                  </block>
+                                </value>
+                                <value name="NUM1">
+                                  <block type="math_number" id="math_number_48">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="lexical_variable_get" id="lexical_variable_get_50">
+                            <field name="VAR">global coreOldMin</field>
+                          </block>
+                        </value>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </statement>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_96" x="40" y="1000">
+    <mutation />
+    <field name="NAME">syncDay</field>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_54">
+        <field name="VAR">global coreDate</field>
+        <value name="VALUE">
+          <block type="procedures_callreturn" id="call_55">
+            <mutation name="todayKey" />
+            <field name="PROCNAME">todayKey</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_56">
+            <field name="VAR">global coreStored</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_59">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text" id="text_57">
+                    <field name="TEXT">nexus_date</field>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="text" id="text_58">
+                    <field name="TEXT"></field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="controls_if" id="controls_if_95">
+                <value name="IF0">
+                  <block type="logic_compare" id="logic_compare_62">
+                    <field name="OP">NEQ</field>
+                    <value name="A">
+                      <block type="lexical_variable_get" id="lexical_variable_get_60">
+                        <field name="VAR">global coreDate</field>
+                      </block>
+                    </value>
+                    <value name="B">
+                      <block type="lexical_variable_get" id="lexical_variable_get_61">
+                        <field name="VAR">global coreStored</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <statement name="DO0">
+                  <block type="lexical_variable_set" id="lexical_variable_set_63">
+                    <field name="VAR">global coreOldMinutes</field>
+                    <value name="VALUE">
+                      <block type="component_method" id="component_method_66">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text" id="text_64">
+                            <field name="TEXT">nexus_today_focus</field>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="math_number" id="math_number_65">
+                            <field name="NUM">0</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="lexical_variable_set" id="lexical_variable_set_67">
+                        <field name="VAR">global coreOldSessions</field>
+                        <value name="VALUE">
+                          <block type="component_method" id="component_method_70">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text" id="text_68">
+                                <field name="TEXT">nexus_today_sessions</field>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="math_number" id="math_number_69">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="controls_if" id="controls_if_85">
+                            <value name="IF0">
+                              <block type="logic_operation" id="logic_operation_71">
+                                <mutation items="2" />
+                                <field name="OP">AND</field>
+                                <value name="A">
+                                  <block type="text_compare" id="text_compare_74">
+                                    <field name="OP">NEQ</field>
+                                    <value name="TEXT1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_72">
+                                        <field name="VAR">global coreStored</field>
+                                      </block>
+                                    </value>
+                                    <value name="TEXT2">
+                                      <block type="text" id="text_73">
+                                        <field name="TEXT"></field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="math_compare" id="math_compare_75">
+                                    <field name="OP">GT</field>
+                                    <value name="A">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_76">
+                                        <field name="VAR">global coreOldMinutes</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="math_number" id="math_number_77">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="procedures_callnoreturn" id="call_78">
+                                <mutation name="shiftHistory" />
+                                <field name="PROCNAME">shiftHistory</field>
+                                <next>
+                                  <block type="component_method" id="component_method_81">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text" id="text_79">
+                                        <field name="TEXT">nexus_hist_date_0</field>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_80">
+                                        <field name="VAR">global coreStored</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="component_method" id="component_method_84">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text" id="text_82">
+                                            <field name="TEXT">nexus_hist_min_0</field>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_83">
+                                            <field name="VAR">global coreOldMinutes</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="component_method" id="component_method_88">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text" id="text_86">
+                                    <field name="TEXT">nexus_date</field>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_87">
+                                    <field name="VAR">global coreDate</field>
+                                  </block>
+                                </value>
+                                <next>
+                                  <block type="component_method" id="component_method_91">
+                                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                    <field name="COMPONENT_SELECTOR">Storage</field>
+                                    <value name="ARG0">
+                                      <block type="text" id="text_89">
+                                        <field name="TEXT">nexus_today_focus</field>
+                                      </block>
+                                    </value>
+                                    <value name="ARG1">
+                                      <block type="math_number" id="math_number_90">
+                                        <field name="NUM">0</field>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="component_method" id="component_method_94">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text" id="text_92">
+                                            <field name="TEXT">nexus_today_sessions</field>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="math_number" id="math_number_93">
+                                            <field name="NUM">0</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </statement>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="global_declaration" id="global_97" x="440" y="1000">
+    <field name="NAME">dashTodayFocus</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_98">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_99" x="840" y="1000">
+    <field name="NAME">dashSessions</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_100">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_101" x="40" y="1320">
+    <field name="NAME">dashGoal</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_102">
+        <field name="NUM">60</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_103" x="440" y="1320">
+    <field name="NAME">dashDoneToday</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_104">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_105" x="840" y="1320">
+    <field name="NAME">dashOpen</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_106">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_107" x="40" y="1640">
+    <field name="NAME">dashTotalFocus</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_108">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_109" x="440" y="1640">
+    <field name="NAME">dashMomentum</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_110">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_111" x="840" y="1640">
+    <field name="NAME">dashFocusScore</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_112">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_113" x="40" y="1960">
+    <field name="NAME">dashTaskScore</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_114">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_115" x="440" y="1960">
+    <field name="NAME">dashScanIndex</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_116">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_117" x="840" y="1960">
+    <field name="NAME">dashTaskCount</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_118">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_119" x="40" y="2280">
+    <field name="NAME">dashActive</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_120">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_121" x="440" y="2280">
+    <field name="NAME">dashDone</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_122">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_123" x="840" y="2280">
+    <field name="NAME">dashDoneDate</field>
+    <value name="VALUE">
+      <block type="text" id="text_124">
+        <field name="TEXT"></field>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_125" x="40" y="2600">
+    <field name="NAME">dashHour</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_126">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="procedures_defreturn" id="proc_127" x="440" y="2600">
+    <mutation>
+      <arg name="x" />
+    </mutation>
+    <field name="NAME">roundNum</field>
+    <field name="VAR0">x</field>
+    <value name="RETURN">
+      <block type="math_round" id="raw_round_dash">
+        <field name="OP">ROUND</field>
+        <value name="NUM">
+          <block type="lexical_variable_get" id="raw_round_dash_var">
+            <field name="VAR">x</field>
+          </block>
+        </value>
+      </block>
+    </value>
+    <statement name="STACK"></statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_187" x="840" y="2600">
+    <mutation />
+    <field name="NAME">scanTasks</field>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_128">
+        <field name="VAR">global dashOpen</field>
+        <value name="VALUE">
+          <block type="math_number" id="math_number_129">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_130">
+            <field name="VAR">global dashDoneToday</field>
+            <value name="VALUE">
+              <block type="math_number" id="math_number_131">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_132">
+                <field name="VAR">global dashTaskCount</field>
+                <value name="VALUE">
+                  <block type="component_method" id="component_method_135">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text" id="text_133">
+                        <field name="TEXT">nexus_task_count</field>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_134">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="lexical_variable_set" id="lexical_variable_set_136">
+                    <field name="VAR">global dashScanIndex</field>
+                    <value name="VALUE">
+                      <block type="math_number" id="math_number_137">
+                        <field name="NUM">1</field>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="controls_while" id="controls_while_138">
+                        <value name="TEST">
+                          <block type="math_compare" id="math_compare_139">
+                            <field name="OP">LTE</field>
+                            <value name="A">
+                              <block type="lexical_variable_get" id="lexical_variable_get_140">
+                                <field name="VAR">global dashScanIndex</field>
+                              </block>
+                            </value>
+                            <value name="B">
+                              <block type="lexical_variable_get" id="lexical_variable_get_141">
+                                <field name="VAR">global dashTaskCount</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <statement name="DO">
+                          <block type="lexical_variable_set" id="lexical_variable_set_142">
+                            <field name="VAR">global dashActive</field>
+                            <value name="VALUE">
+                              <block type="component_method" id="component_method_148">
+                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                <value name="ARG0">
+                                  <block type="text_join" id="text_join_146">
+                                    <mutation items="3" />
+                                    <value name="ADD0">
+                                      <block type="text" id="text_143">
+                                        <field name="TEXT">nexus_task_</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD1">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_144">
+                                        <field name="VAR">global dashScanIndex</field>
+                                      </block>
+                                    </value>
+                                    <value name="ADD2">
+                                      <block type="text" id="text_145">
+                                        <field name="TEXT">_active</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <value name="ARG1">
+                                  <block type="math_number" id="math_number_147">
+                                    <field name="NUM">0</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <next>
+                              <block type="controls_if" id="controls_if_182">
+                                <value name="IF0">
+                                  <block type="logic_compare" id="logic_compare_151">
+                                    <field name="OP">EQ</field>
+                                    <value name="A">
+                                      <block type="lexical_variable_get" id="lexical_variable_get_149">
+                                        <field name="VAR">global dashActive</field>
+                                      </block>
+                                    </value>
+                                    <value name="B">
+                                      <block type="math_number" id="math_number_150">
+                                        <field name="NUM">1</field>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </value>
+                                <statement name="DO0">
+                                  <block type="lexical_variable_set" id="lexical_variable_set_152">
+                                    <field name="VAR">global dashDone</field>
+                                    <value name="VALUE">
+                                      <block type="component_method" id="component_method_158">
+                                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                        <field name="COMPONENT_SELECTOR">Storage</field>
+                                        <value name="ARG0">
+                                          <block type="text_join" id="text_join_156">
+                                            <mutation items="3" />
+                                            <value name="ADD0">
+                                              <block type="text" id="text_153">
+                                                <field name="TEXT">nexus_task_</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD1">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_154">
+                                                <field name="VAR">global dashScanIndex</field>
+                                              </block>
+                                            </value>
+                                            <value name="ADD2">
+                                              <block type="text" id="text_155">
+                                                <field name="TEXT">_done</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="ARG1">
+                                          <block type="math_number" id="math_number_157">
+                                            <field name="NUM">0</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="controls_if" id="controls_if_181">
+                                        <mutation else="1" />
+                                        <value name="IF0">
+                                          <block type="logic_compare" id="logic_compare_161">
+                                            <field name="OP">EQ</field>
+                                            <value name="A">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_159">
+                                                <field name="VAR">global dashDone</field>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="math_number" id="math_number_160">
+                                                <field name="NUM">0</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <statement name="DO0">
+                                          <block type="lexical_variable_set" id="lexical_variable_set_162">
+                                            <field name="VAR">global dashOpen</field>
+                                            <value name="VALUE">
+                                              <block type="math_add" id="math_add_163">
+                                                <mutation items="2" />
+                                                <value name="NUM0">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_164">
+                                                    <field name="VAR">global dashOpen</field>
+                                                  </block>
+                                                </value>
+                                                <value name="NUM1">
+                                                  <block type="math_number" id="math_number_165">
+                                                    <field name="NUM">1</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </statement>
+                                        <statement name="ELSE">
+                                          <block type="lexical_variable_set" id="lexical_variable_set_166">
+                                            <field name="VAR">global dashDoneDate</field>
+                                            <value name="VALUE">
+                                              <block type="component_method" id="component_method_172">
+                                                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                                                <field name="COMPONENT_SELECTOR">Storage</field>
+                                                <value name="ARG0">
+                                                  <block type="text_join" id="text_join_170">
+                                                    <mutation items="3" />
+                                                    <value name="ADD0">
+                                                      <block type="text" id="text_167">
+                                                        <field name="TEXT">nexus_task_</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="ADD1">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_168">
+                                                        <field name="VAR">global dashScanIndex</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="ADD2">
+                                                      <block type="text" id="text_169">
+                                                        <field name="TEXT">_doneDate</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <value name="ARG1">
+                                                  <block type="text" id="text_171">
+                                                    <field name="TEXT"></field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <next>
+                                              <block type="controls_if" id="controls_if_180">
+                                                <value name="IF0">
+                                                  <block type="logic_compare" id="logic_compare_175">
+                                                    <field name="OP">EQ</field>
+                                                    <value name="A">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_173">
+                                                        <field name="VAR">global dashDoneDate</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="procedures_callreturn" id="call_174">
+                                                        <mutation name="todayKey" />
+                                                        <field name="PROCNAME">todayKey</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_176">
+                                                    <field name="VAR">global dashDoneToday</field>
+                                                    <value name="VALUE">
+                                                      <block type="math_add" id="math_add_177">
+                                                        <mutation items="2" />
+                                                        <value name="NUM0">
+                                                          <block type="lexical_variable_get" id="lexical_variable_get_178">
+                                                            <field name="VAR">global dashDoneToday</field>
+                                                          </block>
+                                                        </value>
+                                                        <value name="NUM1">
+                                                          <block type="math_number" id="math_number_179">
+                                                            <field name="NUM">1</field>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </statement>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </statement>
+                                <next>
+                                  <block type="lexical_variable_set" id="lexical_variable_set_183">
+                                    <field name="VAR">global dashScanIndex</field>
+                                    <value name="VALUE">
+                                      <block type="math_add" id="math_add_184">
+                                        <mutation items="2" />
+                                        <value name="NUM0">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_185">
+                                            <field name="VAR">global dashScanIndex</field>
+                                          </block>
+                                        </value>
+                                        <value name="NUM1">
+                                          <block type="math_number" id="math_number_186">
+                                            <field name="NUM">1</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </statement>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_314" x="40" y="2920">
+    <mutation />
+    <field name="NAME">refreshDashboard</field>
+    <statement name="STACK">
+      <block type="procedures_callnoreturn" id="call_188">
+        <mutation name="syncDay" />
+        <field name="PROCNAME">syncDay</field>
+        <next>
+          <block type="lexical_variable_set" id="lexical_variable_set_189">
+            <field name="VAR">global dashTodayFocus</field>
+            <value name="VALUE">
+              <block type="component_method" id="component_method_192">
+                <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                <field name="COMPONENT_SELECTOR">Storage</field>
+                <value name="ARG0">
+                  <block type="text" id="text_190">
+                    <field name="TEXT">nexus_today_focus</field>
+                  </block>
+                </value>
+                <value name="ARG1">
+                  <block type="math_number" id="math_number_191">
+                    <field name="NUM">0</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+            <next>
+              <block type="lexical_variable_set" id="lexical_variable_set_193">
+                <field name="VAR">global dashSessions</field>
+                <value name="VALUE">
+                  <block type="component_method" id="component_method_196">
+                    <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                    <field name="COMPONENT_SELECTOR">Storage</field>
+                    <value name="ARG0">
+                      <block type="text" id="text_194">
+                        <field name="TEXT">nexus_today_sessions</field>
+                      </block>
+                    </value>
+                    <value name="ARG1">
+                      <block type="math_number" id="math_number_195">
+                        <field name="NUM">0</field>
+                      </block>
+                    </value>
+                  </block>
+                </value>
+                <next>
+                  <block type="lexical_variable_set" id="lexical_variable_set_197">
+                    <field name="VAR">global dashGoal</field>
+                    <value name="VALUE">
+                      <block type="component_method" id="component_method_200">
+                        <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                        <field name="COMPONENT_SELECTOR">Storage</field>
+                        <value name="ARG0">
+                          <block type="text" id="text_198">
+                            <field name="TEXT">nexus_daily_goal</field>
+                          </block>
+                        </value>
+                        <value name="ARG1">
+                          <block type="math_number" id="math_number_199">
+                            <field name="NUM">60</field>
+                          </block>
+                        </value>
+                      </block>
+                    </value>
+                    <next>
+                      <block type="lexical_variable_set" id="lexical_variable_set_201">
+                        <field name="VAR">global dashTotalFocus</field>
+                        <value name="VALUE">
+                          <block type="component_method" id="component_method_204">
+                            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+                            <field name="COMPONENT_SELECTOR">Storage</field>
+                            <value name="ARG0">
+                              <block type="text" id="text_202">
+                                <field name="TEXT">nexus_total_focus</field>
+                              </block>
+                            </value>
+                            <value name="ARG1">
+                              <block type="math_number" id="math_number_203">
+                                <field name="NUM">0</field>
+                              </block>
+                            </value>
+                          </block>
+                        </value>
+                        <next>
+                          <block type="controls_if" id="controls_if_210">
+                            <value name="IF0">
+                              <block type="math_compare" id="math_compare_205">
+                                <field name="OP">LT</field>
+                                <value name="A">
+                                  <block type="lexical_variable_get" id="lexical_variable_get_206">
+                                    <field name="VAR">global dashGoal</field>
+                                  </block>
+                                </value>
+                                <value name="B">
+                                  <block type="math_number" id="math_number_207">
+                                    <field name="NUM">1</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </value>
+                            <statement name="DO0">
+                              <block type="lexical_variable_set" id="lexical_variable_set_208">
+                                <field name="VAR">global dashGoal</field>
+                                <value name="VALUE">
+                                  <block type="math_number" id="math_number_209">
+                                    <field name="NUM">60</field>
+                                  </block>
+                                </value>
+                              </block>
+                            </statement>
+                            <next>
+                              <block type="procedures_callnoreturn" id="call_211">
+                                <mutation name="scanTasks" />
+                                <field name="PROCNAME">scanTasks</field>
+                                <next>
+                                  <block type="lexical_variable_set" id="lexical_variable_set_212">
+                                    <field name="VAR">global dashFocusScore</field>
+                                    <value name="VALUE">
+                                      <block type="math_division" id="math_division_213">
+                                        <value name="A">
+                                          <block type="math_multiply" id="math_multiply_214">
+                                            <mutation items="2" />
+                                            <value name="NUM0">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_215">
+                                                <field name="VAR">global dashTodayFocus</field>
+                                              </block>
+                                            </value>
+                                            <value name="NUM1">
+                                              <block type="math_number" id="math_number_216">
+                                                <field name="NUM">60</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <value name="B">
+                                          <block type="lexical_variable_get" id="lexical_variable_get_217">
+                                            <field name="VAR">global dashGoal</field>
+                                          </block>
+                                        </value>
+                                      </block>
+                                    </value>
+                                    <next>
+                                      <block type="controls_if" id="controls_if_223">
+                                        <value name="IF0">
+                                          <block type="math_compare" id="math_compare_218">
+                                            <field name="OP">GT</field>
+                                            <value name="A">
+                                              <block type="lexical_variable_get" id="lexical_variable_get_219">
+                                                <field name="VAR">global dashFocusScore</field>
+                                              </block>
+                                            </value>
+                                            <value name="B">
+                                              <block type="math_number" id="math_number_220">
+                                                <field name="NUM">60</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </value>
+                                        <statement name="DO0">
+                                          <block type="lexical_variable_set" id="lexical_variable_set_221">
+                                            <field name="VAR">global dashFocusScore</field>
+                                            <value name="VALUE">
+                                              <block type="math_number" id="math_number_222">
+                                                <field name="NUM">60</field>
+                                              </block>
+                                            </value>
+                                          </block>
+                                        </statement>
+                                        <next>
+                                          <block type="lexical_variable_set" id="lexical_variable_set_224">
+                                            <field name="VAR">global dashTaskScore</field>
+                                            <value name="VALUE">
+                                              <block type="math_multiply" id="math_multiply_225">
+                                                <mutation items="2" />
+                                                <value name="NUM0">
+                                                  <block type="lexical_variable_get" id="lexical_variable_get_226">
+                                                    <field name="VAR">global dashDoneToday</field>
+                                                  </block>
+                                                </value>
+                                                <value name="NUM1">
+                                                  <block type="math_number" id="math_number_227">
+                                                    <field name="NUM">8</field>
+                                                  </block>
+                                                </value>
+                                              </block>
+                                            </value>
+                                            <next>
+                                              <block type="controls_if" id="controls_if_233">
+                                                <value name="IF0">
+                                                  <block type="math_compare" id="math_compare_228">
+                                                    <field name="OP">GT</field>
+                                                    <value name="A">
+                                                      <block type="lexical_variable_get" id="lexical_variable_get_229">
+                                                        <field name="VAR">global dashTaskScore</field>
+                                                      </block>
+                                                    </value>
+                                                    <value name="B">
+                                                      <block type="math_number" id="math_number_230">
+                                                        <field name="NUM">40</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </value>
+                                                <statement name="DO0">
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_231">
+                                                    <field name="VAR">global dashTaskScore</field>
+                                                    <value name="VALUE">
+                                                      <block type="math_number" id="math_number_232">
+                                                        <field name="NUM">40</field>
+                                                      </block>
+                                                    </value>
+                                                  </block>
+                                                </statement>
+                                                <next>
+                                                  <block type="lexical_variable_set" id="lexical_variable_set_234">
+                                                    <field name="VAR">global dashMomentum</field>
+                                                    <value name="VALUE">
+                                                      <block type="procedures_callreturn" id="call_238">
+                                                        <mutation name="roundNum">
+                                                          <arg name="x" />
+                                                        </mutation>
+                                                        <field name="PROCNAME">roundNum</field>
+                                                        <value name="ARG0">
+                                                          <block type="math_add" id="math_add_235">
+                                                            <mutation items="2" />
+                                                            <value name="NUM0">
+                                                              <block type="lexical_variable_get" id="lexical_variable_get_236">
+                                                                <field name="VAR">global dashFocusScore</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="NUM1">
+                                                              <block type="lexical_variable_get" id="lexical_variable_get_237">
+                                                                <field name="VAR">global dashTaskScore</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </value>
+                                                      </block>
+                                                    </value>
+                                                    <next>
+                                                      <block type="controls_if" id="controls_if_244">
+                                                        <value name="IF0">
+                                                          <block type="math_compare" id="math_compare_239">
+                                                            <field name="OP">GT</field>
+                                                            <value name="A">
+                                                              <block type="lexical_variable_get" id="lexical_variable_get_240">
+                                                                <field name="VAR">global dashMomentum</field>
+                                                              </block>
+                                                            </value>
+                                                            <value name="B">
+                                                              <block type="math_number" id="math_number_241">
+                                                                <field name="NUM">100</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </value>
+                                                        <statement name="DO0">
+                                                          <block type="lexical_variable_set" id="lexical_variable_set_242">
+                                                            <field name="VAR">global dashMomentum</field>
+                                                            <value name="VALUE">
+                                                              <block type="math_number" id="math_number_243">
+                                                                <field name="NUM">100</field>
+                                                              </block>
+                                                            </value>
+                                                          </block>
+                                                        </statement>
+                                                        <next>
+                                                          <block type="lexical_variable_set" id="lexical_variable_set_245">
+                                                            <field name="VAR">global dashHour</field>
+                                                            <value name="VALUE">
+                                                              <block type="component_method" id="component_method_247">
+                                                                <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="Hour" />
+                                                                <field name="COMPONENT_SELECTOR">Clock</field>
+                                                                <value name="ARG0">
+                                                                  <block type="component_method" id="component_method_246">
+                                                                    <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="Now" />
+                                                                    <field name="COMPONENT_SELECTOR">Clock</field>
+                                                                  </block>
+                                                                </value>
+                                                              </block>
+                                                            </value>
+                                                            <next>
+                                                              <block type="controls_if" id="controls_if_260">
+                                                                <mutation elseif="1" else="1" />
+                                                                <value name="IF0">
+                                                                  <block type="math_compare" id="math_compare_248">
+                                                                    <field name="OP">LT</field>
+                                                                    <value name="A">
+                                                                      <block type="lexical_variable_get" id="lexical_variable_get_249">
+                                                                        <field name="VAR">global dashHour</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="math_number" id="math_number_250">
+                                                                        <field name="NUM">12</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <value name="IF1">
+                                                                  <block type="math_compare" id="math_compare_253">
+                                                                    <field name="OP">LT</field>
+                                                                    <value name="A">
+                                                                      <block type="lexical_variable_get" id="lexical_variable_get_254">
+                                                                        <field name="VAR">global dashHour</field>
+                                                                      </block>
+                                                                    </value>
+                                                                    <value name="B">
+                                                                      <block type="math_number" id="math_number_255">
+                                                                        <field name="NUM">18</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </value>
+                                                                <statement name="DO0">
+                                                                  <block type="component_set_get" id="component_set_get_252">
+                                                                    <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="GreetingLabel" />
+                                                                    <field name="COMPONENT_SELECTOR">GreetingLabel</field>
+                                                                    <field name="PROP">Text</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="text" id="text_251">
+                                                                        <field name="TEXT">Good morning.</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                                <statement name="DO1">
+                                                                  <block type="component_set_get" id="component_set_get_257">
+                                                                    <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="GreetingLabel" />
+                                                                    <field name="COMPONENT_SELECTOR">GreetingLabel</field>
+                                                                    <field name="PROP">Text</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="text" id="text_256">
+                                                                        <field name="TEXT">Good afternoon.</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                                <statement name="ELSE">
+                                                                  <block type="component_set_get" id="component_set_get_259">
+                                                                    <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="GreetingLabel" />
+                                                                    <field name="COMPONENT_SELECTOR">GreetingLabel</field>
+                                                                    <field name="PROP">Text</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="text" id="text_258">
+                                                                        <field name="TEXT">Good evening.</field>
+                                                                      </block>
+                                                                    </value>
+                                                                  </block>
+                                                                </statement>
+                                                                <next>
+                                                                  <block type="component_set_get" id="component_set_get_264">
+                                                                    <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="DateLabel" />
+                                                                    <field name="COMPONENT_SELECTOR">DateLabel</field>
+                                                                    <field name="PROP">Text</field>
+                                                                    <value name="VALUE">
+                                                                      <block type="component_method" id="component_method_263">
+                                                                        <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="FormatDate" />
+                                                                        <field name="COMPONENT_SELECTOR">Clock</field>
+                                                                        <value name="ARG0">
+                                                                          <block type="component_method" id="component_method_261">
+                                                                            <mutation component_type="Clock" is_generic="false" instance_name="Clock" method_name="Now" />
+                                                                            <field name="COMPONENT_SELECTOR">Clock</field>
+                                                                          </block>
+                                                                        </value>
+                                                                        <value name="ARG1">
+                                                                          <block type="text" id="text_262">
+                                                                            <field name="TEXT">EEEE, MMM d</field>
+                                                                          </block>
+                                                                        </value>
+                                                                      </block>
+                                                                    </value>
+                                                                    <next>
+                                                                      <block type="component_set_get" id="component_set_get_268">
+                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="MomentumLabel" />
+                                                                        <field name="COMPONENT_SELECTOR">MomentumLabel</field>
+                                                                        <field name="PROP">Text</field>
+                                                                        <value name="VALUE">
+                                                                          <block type="text_join" id="text_join_267">
+                                                                            <mutation items="2" />
+                                                                            <value name="ADD0">
+                                                                              <block type="lexical_variable_get" id="lexical_variable_get_265">
+                                                                                <field name="VAR">global dashMomentum</field>
+                                                                              </block>
+                                                                            </value>
+                                                                            <value name="ADD1">
+                                                                              <block type="text" id="text_266">
+                                                                                <field name="TEXT">%</field>
+                                                                              </block>
+                                                                            </value>
+                                                                          </block>
+                                                                        </value>
+                                                                        <next>
+                                                                          <block type="component_set_get" id="component_set_get_270">
+                                                                            <mutation component_type="LinearProgress" set_or_get="set" property_name="Progress" is_generic="false" instance_name="MomentumBar" />
+                                                                            <field name="COMPONENT_SELECTOR">MomentumBar</field>
+                                                                            <field name="PROP">Progress</field>
+                                                                            <value name="VALUE">
+                                                                              <block type="lexical_variable_get" id="lexical_variable_get_269">
+                                                                                <field name="VAR">global dashMomentum</field>
+                                                                              </block>
+                                                                            </value>
+                                                                            <next>
+                                                                              <block type="component_set_get" id="component_set_get_274">
+                                                                                <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="FocusStatValue" />
+                                                                                <field name="COMPONENT_SELECTOR">FocusStatValue</field>
+                                                                                <field name="PROP">Text</field>
+                                                                                <value name="VALUE">
+                                                                                  <block type="text_join" id="text_join_273">
+                                                                                    <mutation items="2" />
+                                                                                    <value name="ADD0">
+                                                                                      <block type="lexical_variable_get" id="lexical_variable_get_271">
+                                                                                        <field name="VAR">global dashTodayFocus</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                    <value name="ADD1">
+                                                                                      <block type="text" id="text_272">
+                                                                                        <field name="TEXT">m</field>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                  </block>
+                                                                                </value>
+                                                                                <next>
+                                                                                  <block type="component_set_get" id="component_set_get_277">
+                                                                                    <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="TaskStatValue" />
+                                                                                    <field name="COMPONENT_SELECTOR">TaskStatValue</field>
+                                                                                    <field name="PROP">Text</field>
+                                                                                    <value name="VALUE">
+                                                                                      <block type="text_join" id="text_join_276">
+                                                                                        <mutation items="1" />
+                                                                                        <value name="ADD0">
+                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_275">
+                                                                                            <field name="VAR">global dashDoneToday</field>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                      </block>
+                                                                                    </value>
+                                                                                    <next>
+                                                                                      <block type="component_set_get" id="component_set_get_280">
+                                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="SessionStatValue" />
+                                                                                        <field name="COMPONENT_SELECTOR">SessionStatValue</field>
+                                                                                        <field name="PROP">Text</field>
+                                                                                        <value name="VALUE">
+                                                                                          <block type="text_join" id="text_join_279">
+                                                                                            <mutation items="1" />
+                                                                                            <value name="ADD0">
+                                                                                              <block type="lexical_variable_get" id="lexical_variable_get_278">
+                                                                                                <field name="VAR">global dashSessions</field>
+                                                                                              </block>
+                                                                                            </value>
+                                                                                          </block>
+                                                                                        </value>
+                                                                                        <next>
+                                                                                          <block type="component_set_get" id="component_set_get_285">
+                                                                                            <mutation component_type="Button" set_or_get="set" property_name="Text" is_generic="false" instance_name="FocusButton" />
+                                                                                            <field name="COMPONENT_SELECTOR">FocusButton</field>
+                                                                                            <field name="PROP">Text</field>
+                                                                                            <value name="VALUE">
+                                                                                              <block type="text_join" id="text_join_284">
+                                                                                                <mutation items="3" />
+                                                                                                <value name="ADD0">
+                                                                                                  <block type="text" id="text_281">
+                                                                                                    <field name="TEXT">Focus · </field>
+                                                                                                  </block>
+                                                                                                </value>
+                                                                                                <value name="ADD1">
+                                                                                                  <block type="lexical_variable_get" id="lexical_variable_get_282">
+                                                                                                    <field name="VAR">global dashTodayFocus</field>
+                                                                                                  </block>
+                                                                                                </value>
+                                                                                                <value name="ADD2">
+                                                                                                  <block type="text" id="text_283">
+                                                                                                    <field name="TEXT">m</field>
+                                                                                                  </block>
+                                                                                                </value>
+                                                                                              </block>
+                                                                                            </value>
+                                                                                            <next>
+                                                                                              <block type="component_set_get" id="component_set_get_289">
+                                                                                                <mutation component_type="Button" set_or_get="set" property_name="Text" is_generic="false" instance_name="TasksButton" />
+                                                                                                <field name="COMPONENT_SELECTOR">TasksButton</field>
+                                                                                                <field name="PROP">Text</field>
+                                                                                                <value name="VALUE">
+                                                                                                  <block type="text_join" id="text_join_288">
+                                                                                                    <mutation items="2" />
+                                                                                                    <value name="ADD0">
+                                                                                                      <block type="text" id="text_286">
+                                                                                                        <field name="TEXT">Tasks · </field>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                    <value name="ADD1">
+                                                                                                      <block type="lexical_variable_get" id="lexical_variable_get_287">
+                                                                                                        <field name="VAR">global dashOpen</field>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                  </block>
+                                                                                                </value>
+                                                                                                <next>
+                                                                                                  <block type="controls_if" id="controls_if_313">
+                                                                                                    <mutation elseif="2" else="1" />
+                                                                                                    <value name="IF0">
+                                                                                                      <block type="math_compare" id="math_compare_290">
+                                                                                                        <field name="OP">GTE</field>
+                                                                                                        <value name="A">
+                                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_291">
+                                                                                                            <field name="VAR">global dashTodayFocus</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                        <value name="B">
+                                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_292">
+                                                                                                            <field name="VAR">global dashGoal</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                    <value name="IF1">
+                                                                                                      <block type="logic_compare" id="logic_compare_297">
+                                                                                                        <field name="OP">EQ</field>
+                                                                                                        <value name="A">
+                                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_295">
+                                                                                                            <field name="VAR">global dashOpen</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                        <value name="B">
+                                                                                                          <block type="math_number" id="math_number_296">
+                                                                                                            <field name="NUM">0</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                    <value name="IF2">
+                                                                                                      <block type="math_compare" id="math_compare_300">
+                                                                                                        <field name="OP">GT</field>
+                                                                                                        <value name="A">
+                                                                                                          <block type="lexical_variable_get" id="lexical_variable_get_301">
+                                                                                                            <field name="VAR">global dashDoneToday</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                        <value name="B">
+                                                                                                          <block type="math_number" id="math_number_302">
+                                                                                                            <field name="NUM">0</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </value>
+                                                                                                    <statement name="DO0">
+                                                                                                      <block type="component_set_get" id="component_set_get_294">
+                                                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="InsightLabel" />
+                                                                                                        <field name="COMPONENT_SELECTOR">InsightLabel</field>
+                                                                                                        <field name="PROP">Text</field>
+                                                                                                        <value name="VALUE">
+                                                                                                          <block type="text" id="text_293">
+                                                                                                            <field name="TEXT">Daily focus goal complete. Protect the win and recharge.</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </statement>
+                                                                                                    <statement name="DO1">
+                                                                                                      <block type="component_set_get" id="component_set_get_299">
+                                                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="InsightLabel" />
+                                                                                                        <field name="COMPONENT_SELECTOR">InsightLabel</field>
+                                                                                                        <field name="PROP">Text</field>
+                                                                                                        <value name="VALUE">
+                                                                                                          <block type="text" id="text_298">
+                                                                                                            <field name="TEXT">Inbox zero. Add one meaningful task for tomorrow.</field>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </statement>
+                                                                                                    <statement name="DO2">
+                                                                                                      <block type="component_set_get" id="component_set_get_307">
+                                                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="InsightLabel" />
+                                                                                                        <field name="COMPONENT_SELECTOR">InsightLabel</field>
+                                                                                                        <field name="PROP">Text</field>
+                                                                                                        <value name="VALUE">
+                                                                                                          <block type="text_join" id="text_join_306">
+                                                                                                            <mutation items="3" />
+                                                                                                            <value name="ADD0">
+                                                                                                              <block type="text" id="text_303">
+                                                                                                                <field name="TEXT">Momentum is building: </field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                            <value name="ADD1">
+                                                                                                              <block type="lexical_variable_get" id="lexical_variable_get_304">
+                                                                                                                <field name="VAR">global dashDoneToday</field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                            <value name="ADD2">
+                                                                                                              <block type="text" id="text_305">
+                                                                                                                <field name="TEXT"> tasks done today. Keep going.</field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </statement>
+                                                                                                    <statement name="ELSE">
+                                                                                                      <block type="component_set_get" id="component_set_get_312">
+                                                                                                        <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="InsightLabel" />
+                                                                                                        <field name="COMPONENT_SELECTOR">InsightLabel</field>
+                                                                                                        <field name="PROP">Text</field>
+                                                                                                        <value name="VALUE">
+                                                                                                          <block type="text_join" id="text_join_311">
+                                                                                                            <mutation items="3" />
+                                                                                                            <value name="ADD0">
+                                                                                                              <block type="text" id="text_308">
+                                                                                                                <field name="TEXT">Start small: </field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                            <value name="ADD1">
+                                                                                                              <block type="lexical_variable_get" id="lexical_variable_get_309">
+                                                                                                                <field name="VAR">global dashOpen</field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                            <value name="ADD2">
+                                                                                                              <block type="text" id="text_310">
+                                                                                                                <field name="TEXT"> open tasks are waiting. Pick one and focus.</field>
+                                                                                                              </block>
+                                                                                                            </value>
+                                                                                                          </block>
+                                                                                                        </value>
+                                                                                                      </block>
+                                                                                                    </statement>
+                                                                                                  </block>
+                                                                                                </next>
+                                                                                              </block>
+                                                                                            </next>
+                                                                                          </block>
+                                                                                        </next>
+                                                                                      </block>
+                                                                                    </next>
+                                                                                  </block>
+                                                                                </next>
+                                                                              </block>
+                                                                            </next>
+                                                                          </block>
+                                                                        </next>
+                                                                      </block>
+                                                                    </next>
+                                                                  </block>
+                                                                </next>
+                                                              </block>
+                                                            </next>
+                                                          </block>
+                                                        </next>
+                                                      </block>
+                                                    </next>
+                                                  </block>
+                                                </next>
+                                              </block>
+                                            </next>
+                                          </block>
+                                        </next>
+                                      </block>
+                                    </next>
+                                  </block>
+                                </next>
+                              </block>
+                            </next>
+                          </block>
+                        </next>
+                      </block>
+                    </next>
+                  </block>
+                </next>
+              </block>
+            </next>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_316" x="440" y="2920">
+    <mutation component_type="Form" is_generic="false" instance_name="Screen1" event_name="Initialize" />
+    <field name="COMPONENT_SELECTOR">Screen1</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_315">
+        <mutation name="refreshDashboard" />
+        <field name="PROCNAME">refreshDashboard</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_318" x="840" y="2920">
+    <mutation component_type="Form" is_generic="false" instance_name="Screen1" event_name="OtherScreenClosed" />
+    <field name="COMPONENT_SELECTOR">Screen1</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_317">
+        <mutation name="refreshDashboard" />
+        <field name="PROCNAME">refreshDashboard</field>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_319" x="40" y="3240">
+    <mutation component_type="Button" is_generic="false" instance_name="TasksButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">TasksButton</field>
+    <statement name="DO">
+      <block type="controls_openAnotherScreen" id="raw_open_tasks">
+          <value name="SCREEN">
+            <block type="text" id="raw_open_tasks_value"><field name="TEXT">Screen2</field></block>
+          </value>
+        </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_320" x="440" y="3240">
+    <mutation component_type="Button" is_generic="false" instance_name="FocusButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">FocusButton</field>
+    <statement name="DO">
+      <block type="controls_openAnotherScreen" id="raw_open_focus">
+          <value name="SCREEN">
+            <block type="text" id="raw_open_focus_value"><field name="TEXT">Screen3</field></block>
+          </value>
+        </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_321" x="840" y="3240">
+    <mutation component_type="Button" is_generic="false" instance_name="InsightsButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">InsightsButton</field>
+    <statement name="DO">
+      <block type="controls_openAnotherScreen" id="raw_open_insights">
+          <value name="SCREEN">
+            <block type="text" id="raw_open_insights_value"><field name="TEXT">Screen4</field></block>
+          </value>
+        </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_322" x="40" y="3560">
+    <mutation component_type="Button" is_generic="false" instance_name="SettingsButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">SettingsButton</field>
+    <statement name="DO">
+      <block type="controls_openAnotherScreen" id="raw_open_settings">
+          <value name="SCREEN">
+            <block type="text" id="raw_open_settings_value"><field name="TEXT">Screen5</field></block>
+          </value>
+        </block>
+    </statement>
+  </block>
+</xml>

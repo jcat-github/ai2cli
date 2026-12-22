@@ -1,0 +1,260 @@
+// Screen 2 logic: tag-backed task store, list rendering, selection, cleanup.
+
+var selectedId = 0
+var currentPriority = 1
+var taskCount = 0
+var scanIndex = 0
+var scanActive = 0
+var scanDone = 0
+var scanDoneDate = ""
+var scanTitle = ""
+var scanPriority = 1
+var scanLine = ""
+var scanDetail = ""
+var openCount = 0
+var doneToday = 0
+var visibleCount = 0
+var scanPosition = 0
+var foundId = 0
+var newId = 0
+var taskTitle = ""
+var deleteCount = 0
+
+to trimText(t) -> raw_xml """<block type="text_trim" id="raw_trim_task">
+  <value name="TEXT">
+    <block type="lexical_variable_get" id="raw_trim_task_var">
+      <field name="VAR">t</field>
+    </block>
+  </value>
+</block>"""
+
+to priorityName(p) -> raw_xml """<block type="controls_choose" id="raw_priority_choose">
+  <value name="TEST">
+    <block type="logic_compare" id="raw_priority_test1">
+      <field name="OP">EQ</field>
+      <value name="A">
+        <block type="lexical_variable_get" id="raw_priority_var1">
+          <field name="VAR">p</field>
+        </block>
+      </value>
+      <value name="B">
+        <block type="math_number" id="raw_priority_num1">
+          <field name="NUM">1</field>
+        </block>
+      </value>
+    </block>
+  </value>
+  <value name="THENRETURN">
+    <block type="text" id="raw_priority_high">
+      <field name="TEXT">High</field>
+    </block>
+  </value>
+  <value name="ELSERETURN">
+    <block type="controls_choose" id="raw_priority_choose2">
+      <value name="TEST">
+        <block type="logic_compare" id="raw_priority_test2">
+          <field name="OP">EQ</field>
+          <value name="A">
+            <block type="lexical_variable_get" id="raw_priority_var2">
+              <field name="VAR">p</field>
+            </block>
+          </value>
+          <value name="B">
+            <block type="math_number" id="raw_priority_num2">
+              <field name="NUM">2</field>
+            </block>
+          </value>
+        </block>
+      </value>
+      <value name="THENRETURN">
+        <block type="text" id="raw_priority_medium">
+          <field name="TEXT">Medium</field>
+        </block>
+      </value>
+      <value name="ELSERETURN">
+        <block type="text" id="raw_priority_low">
+          <field name="TEXT">Low</field>
+        </block>
+      </value>
+    </block>
+  </value>
+</block>"""
+
+to refreshTaskList() {
+  syncDay()
+  openCount = 0
+  doneToday = 0
+  visibleCount = 0
+  TaskList.Elements = []
+  taskCount = call Storage.GetValue("nexus_task_count", 0)
+  scanIndex = 1
+  while scanIndex <= taskCount {
+    scanActive = call Storage.GetValue(join("nexus_task_", scanIndex, "_active"), 0)
+    if scanActive == 1 {
+      scanDone = call Storage.GetValue(join("nexus_task_", scanIndex, "_done"), 0)
+      scanDoneDate = call Storage.GetValue(join("nexus_task_", scanIndex, "_doneDate"), "")
+      scanTitle = call Storage.GetValue(join("nexus_task_", scanIndex, "_title"), "")
+      scanPriority = call Storage.GetValue(join("nexus_task_", scanIndex, "_priority"), 2)
+      if scanDone == 0 {
+        openCount = openCount + 1
+      }
+      if scanDone == 1 and join(scanDoneDate) == join(todayKey()) {
+        doneToday = doneToday + 1
+      }
+      if scanDone == 0 or ShowDoneSwitch.On {
+        if scanDone == 1 {
+          scanLine = join("[DONE] ", scanTitle)
+          scanDetail = join(priorityName(scanPriority), " · completed")
+        } else {
+          scanLine = scanTitle
+          scanDetail = join(priorityName(scanPriority), " priority")
+        }
+        call TaskList.AddItem(scanLine, scanDetail, "")
+        visibleCount = visibleCount + 1
+      }
+    }
+    scanIndex = scanIndex + 1
+  }
+  StatusLabel.Text = join(openCount, " open · ", doneToday, " done today")
+  if visibleCount == 0 {
+    EmptyLabel.Visible = true
+  } else {
+    EmptyLabel.Visible = false
+  }
+}
+
+to idAtPosition(position) {
+  foundId = 0
+  scanPosition = 0
+  taskCount = call Storage.GetValue("nexus_task_count", 0)
+  scanIndex = 1
+  while scanIndex <= taskCount and foundId == 0 {
+    scanActive = call Storage.GetValue(join("nexus_task_", scanIndex, "_active"), 0)
+    if scanActive == 1 {
+      scanDone = call Storage.GetValue(join("nexus_task_", scanIndex, "_done"), 0)
+      if scanDone == 0 or ShowDoneSwitch.On {
+        scanPosition = scanPosition + 1
+        if scanPosition == position {
+          foundId = scanIndex
+        }
+      }
+    }
+    scanIndex = scanIndex + 1
+  }
+  return foundId
+}
+
+to toggleDone(taskId) {
+  if taskId > 0 {
+    scanDone = call Storage.GetValue(join("nexus_task_", taskId, "_done"), 0)
+    if scanDone == 1 {
+      call Storage.StoreValue(join("nexus_task_", taskId, "_done"), 0)
+      call Storage.StoreValue(join("nexus_task_", taskId, "_doneDate"), "")
+    } else {
+      call Storage.StoreValue(join("nexus_task_", taskId, "_done"), 1)
+      call Storage.StoreValue(join("nexus_task_", taskId, "_doneDate"), todayKey())
+      call Notifier.ShowAlert("Task complete. Nice work!")
+    }
+  }
+}
+
+to addTask() {
+  syncDay()
+  taskTitle = trimText(TaskInput.Text)
+  if taskTitle == "" {
+    call Notifier.ShowAlert("Type a task first")
+  } else {
+    newId = call Storage.GetValue("nexus_task_count", 0) + 1
+    call Storage.StoreValue("nexus_task_count", newId)
+    call Storage.StoreValue(join("nexus_task_", newId, "_title"), taskTitle)
+    call Storage.StoreValue(join("nexus_task_", newId, "_priority"), currentPriority)
+    call Storage.StoreValue(join("nexus_task_", newId, "_done"), 0)
+    call Storage.StoreValue(join("nexus_task_", newId, "_active"), 1)
+    call Storage.StoreValue(join("nexus_task_", newId, "_doneDate"), "")
+    TaskInput.Text = ""
+    selectedId = 0
+    refreshTaskList()
+    call Notifier.ShowAlert("Task added")
+  }
+}
+
+to deleteSelected() {
+  if selectedId > 0 {
+    call Storage.StoreValue(join("nexus_task_", selectedId, "_active"), 0)
+    selectedId = 0
+    refreshTaskList()
+    call Notifier.ShowAlert("Task deleted")
+  } else {
+    call Notifier.ShowAlert("Tap a task first")
+  }
+}
+
+to clearCompleted() {
+  deleteCount = 0
+  taskCount = call Storage.GetValue("nexus_task_count", 0)
+  scanIndex = 1
+  while scanIndex <= taskCount {
+    scanActive = call Storage.GetValue(join("nexus_task_", scanIndex, "_active"), 0)
+    scanDone = call Storage.GetValue(join("nexus_task_", scanIndex, "_done"), 0)
+    if scanActive == 1 and scanDone == 1 {
+      call Storage.StoreValue(join("nexus_task_", scanIndex, "_active"), 0)
+      deleteCount = deleteCount + 1
+    }
+    scanIndex = scanIndex + 1
+  }
+  selectedId = 0
+  refreshTaskList()
+  if deleteCount > 0 {
+    call Notifier.ShowAlert(join("Cleared ", deleteCount, " completed tasks"))
+  } else {
+    call Notifier.ShowAlert("No completed tasks to clear")
+  }
+}
+
+when Screen2.Initialize {
+  selectedId = 0
+  currentPriority = 1
+  PriorityButton.Text = join("Priority: ", priorityName(currentPriority))
+  refreshTaskList()
+}
+
+when PriorityButton.Click {
+  if currentPriority == 1 {
+    currentPriority = 2
+  } else if currentPriority == 2 {
+    currentPriority = 3
+  } else {
+    currentPriority = 1
+  }
+  PriorityButton.Text = join("Priority: ", priorityName(currentPriority))
+}
+
+when AddButton.Click {
+  addTask()
+}
+
+when ShowDoneSwitch.Changed {
+  refreshTaskList()
+}
+
+when TaskList.AfterPicking {
+  selectedId = idAtPosition(TaskList.SelectionIndex)
+  toggleDone(selectedId)
+  refreshTaskList()
+}
+
+when DeleteButton.Click {
+  deleteSelected()
+}
+
+when ClearDoneButton.Click {
+  clearCompleted()
+}
+
+when BackButton.Click {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_tasks_button" />"""
+}
+
+when Screen2.BackPressed {
+  raw_xml """<block type="controls_closeScreen" id="raw_close_tasks_back" />"""
+}

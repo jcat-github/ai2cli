@@ -1,0 +1,237 @@
+<xml xmlns="https://developers.google.com/blockly/xml">
+  <block type="procedures_defreturn" id="proc_4" x="40" y="40">
+    <mutation>
+      <arg name="x" />
+    </mutation>
+    <field name="NAME">increment</field>
+    <field name="VAR0">x</field>
+    <value name="RETURN">
+      <block type="math_add" id="math_add_1">
+        <mutation items="2" />
+        <value name="NUM0">
+          <block type="lexical_variable_get" id="lexical_variable_get_2">
+            <field name="VAR">x</field>
+          </block>
+        </value>
+        <value name="NUM1">
+          <block type="math_number" id="math_number_3">
+            <field name="NUM">1</field>
+          </block>
+        </value>
+      </block>
+    </value>
+  </block>
+  <block type="global_declaration" id="global_5" x="440" y="40">
+    <field name="NAME">count</field>
+    <value name="VALUE">
+      <block type="math_number" id="math_number_6">
+        <field name="NUM">0</field>
+      </block>
+    </value>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_28" x="840" y="40">
+    <mutation />
+    <field name="NAME">refresh</field>
+    <statement name="STACK">
+      <block type="controls_if" id="controls_if_24">
+        <mutation elseif="1" else="1" />
+        <value name="IF0">
+          <block type="logic_compare" id="logic_compare_9">
+            <field name="OP">EQ</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_7">
+                <field name="VAR">global count</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_8">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <value name="IF1">
+          <block type="math_compare" id="math_compare_14">
+            <field name="OP">GT</field>
+            <value name="A">
+              <block type="lexical_variable_get" id="lexical_variable_get_12">
+                <field name="VAR">global count</field>
+              </block>
+            </value>
+            <value name="B">
+              <block type="math_number" id="math_number_13">
+                <field name="NUM">5</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <statement name="DO0">
+          <block type="component_set_get" id="component_set_get_11">
+            <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="Display" />
+            <field name="COMPONENT_SELECTOR">Display</field>
+            <field name="PROP">Text</field>
+            <value name="VALUE">
+              <block type="text" id="text_10">
+                <field name="TEXT">Count: 0</field>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <statement name="DO1">
+          <block type="component_set_get" id="component_set_get_19">
+            <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="Display" />
+            <field name="COMPONENT_SELECTOR">Display</field>
+            <field name="PROP">Text</field>
+            <value name="VALUE">
+              <block type="text_join" id="text_join_18">
+                <mutation items="3" />
+                <value name="ADD0">
+                  <block type="text" id="text_15">
+                    <field name="TEXT">Count: </field>
+                  </block>
+                </value>
+                <value name="ADD1">
+                  <block type="lexical_variable_get" id="lexical_variable_get_16">
+                    <field name="VAR">global count</field>
+                  </block>
+                </value>
+                <value name="ADD2">
+                  <block type="text" id="text_17">
+                    <field name="TEXT"> (high)</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <statement name="ELSE">
+          <block type="component_set_get" id="component_set_get_23">
+            <mutation component_type="Label" set_or_get="set" property_name="Text" is_generic="false" instance_name="Display" />
+            <field name="COMPONENT_SELECTOR">Display</field>
+            <field name="PROP">Text</field>
+            <value name="VALUE">
+              <block type="text_join" id="text_join_22">
+                <mutation items="2" />
+                <value name="ADD0">
+                  <block type="text" id="text_20">
+                    <field name="TEXT">Count: </field>
+                  </block>
+                </value>
+                <value name="ADD1">
+                  <block type="lexical_variable_get" id="lexical_variable_get_21">
+                    <field name="VAR">global count</field>
+                  </block>
+                </value>
+              </block>
+            </value>
+          </block>
+        </statement>
+        <next>
+          <block type="component_method" id="component_method_27">
+            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="StoreValue" />
+            <field name="COMPONENT_SELECTOR">Storage</field>
+            <value name="ARG0">
+              <block type="text" id="text_25">
+                <field name="TEXT">count</field>
+              </block>
+            </value>
+            <value name="ARG1">
+              <block type="lexical_variable_get" id="lexical_variable_get_26">
+                <field name="VAR">global count</field>
+              </block>
+            </value>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="procedures_defnoreturn" id="proc_32" x="40" y="360">
+    <mutation />
+    <field name="NAME">reset</field>
+    <statement name="STACK">
+      <block type="lexical_variable_set" id="lexical_variable_set_29">
+        <field name="VAR">global count</field>
+        <value name="VALUE">
+          <block type="math_number" id="math_number_30">
+            <field name="NUM">0</field>
+          </block>
+        </value>
+        <next>
+          <block type="procedures_callnoreturn" id="call_31">
+            <mutation name="refresh" />
+            <field name="PROCNAME">refresh</field>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_38" x="440" y="360">
+    <mutation component_type="Form" is_generic="false" instance_name="Screen1" event_name="Initialize" />
+    <field name="COMPONENT_SELECTOR">Screen1</field>
+    <statement name="DO">
+      <block type="lexical_variable_set" id="lexical_variable_set_33">
+        <field name="VAR">global count</field>
+        <value name="VALUE">
+          <block type="component_method" id="component_method_36">
+            <mutation component_type="TinyDB" is_generic="false" instance_name="Storage" method_name="GetValue" />
+            <field name="COMPONENT_SELECTOR">Storage</field>
+            <value name="ARG0">
+              <block type="text" id="text_34">
+                <field name="TEXT">count</field>
+              </block>
+            </value>
+            <value name="ARG1">
+              <block type="math_number" id="math_number_35">
+                <field name="NUM">0</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <next>
+          <block type="procedures_callnoreturn" id="call_37">
+            <mutation name="refresh" />
+            <field name="PROCNAME">refresh</field>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_43" x="840" y="360">
+    <mutation component_type="Button" is_generic="false" instance_name="AddButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">AddButton</field>
+    <statement name="DO">
+      <block type="lexical_variable_set" id="lexical_variable_set_39">
+        <field name="VAR">global count</field>
+        <value name="VALUE">
+          <block type="procedures_callreturn" id="call_41">
+            <mutation name="increment">
+              <arg name="x" />
+            </mutation>
+            <field name="PROCNAME">increment</field>
+            <value name="ARG0">
+              <block type="lexical_variable_get" id="lexical_variable_get_40">
+                <field name="VAR">global count</field>
+              </block>
+            </value>
+          </block>
+        </value>
+        <next>
+          <block type="procedures_callnoreturn" id="call_42">
+            <mutation name="refresh" />
+            <field name="PROCNAME">refresh</field>
+          </block>
+        </next>
+      </block>
+    </statement>
+  </block>
+  <block type="component_event" id="event_45" x="40" y="680">
+    <mutation component_type="Button" is_generic="false" instance_name="ResetButton" event_name="Click" />
+    <field name="COMPONENT_SELECTOR">ResetButton</field>
+    <statement name="DO">
+      <block type="procedures_callnoreturn" id="call_44">
+        <mutation name="reset" />
+        <field name="PROCNAME">reset</field>
+      </block>
+    </statement>
+  </block>
+</xml>

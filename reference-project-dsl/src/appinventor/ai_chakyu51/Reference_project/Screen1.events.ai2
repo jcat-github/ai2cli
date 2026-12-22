@@ -1,0 +1,27 @@
+// Empty event handlers preserved from the reference Screen1.bky.
+when CheckBox1.Changed {
+}
+
+when Button1.Click {
+}
+
+when CheckBox1.GotFocus {
+}
+
+when Button1.GotFocus {
+}
+
+when CheckBox1.LostFocus {
+}
+
+when Button1.LongClick {
+}
+
+when Button1.LostFocus {
+}
+
+when Button1.TouchDown {
+}
+
+when Button1.TouchUp {
+}

@@ -1,0 +1,160 @@
+// Focus Pomodoro - screen layout and component tree.
+// The timer starts at 25 minutes, follows each focus session with a short
+// 5-minute break, and after every 4 focus sessions grants a 15-minute long
+// break. All color and sizing values are designer properties so the screen
+// renders consistently on the Android Companion.
+
+screen Screen1(
+  Title: "Pomodoro Timer",
+  AppName: "Pomodoro Timer",
+  Icon: "icon.png",
+  Theme: "AppTheme",
+  BackgroundColor: "#FF0B1220",
+  PrimaryColor: "#FF0B1220",
+  PrimaryColorDark: "#FF0B1220",
+  AccentColor: "#FFFF6B6B",
+  ScreenOrientation: "portrait",
+  TitleVisible: false,
+  ActionBar: false,
+  ShowStatusBar: true
+) {
+  VerticalArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 3,
+    AlignVertical: 2,
+    BackgroundColor: "#FF0B1220"
+  ) {
+    Image(
+      Name: "Logo",
+      Picture: "logo.png",
+      AlternateText: "Pomodoro timer logo",
+      Width: 76,
+      Height: 76,
+      ScalePictureToFit: true
+    )
+    spacer(8)
+    Label(
+      Name: "Brand",
+      Text: "POMODORO",
+      FontSize: 14,
+      FontBold: true,
+      TextColor: "#FFFF8A8A",
+      TextAlignment: 1
+    )
+    spacer(24)
+    Label(
+      Name: "PhaseText",
+      Text: "FOCUS",
+      FontSize: 20,
+      FontBold: true,
+      TextColor: "#FFFF6B6B",
+      TextAlignment: 1
+    )
+    spacer(10)
+    Label(
+      Name: "TimerText",
+      Text: "25:00",
+      Width: -2,
+      FontSize: 78,
+      FontBold: true,
+      FontTypeface: 3,
+      TextColor: "#FFF8FAFC",
+      TextAlignment: 1
+    )
+    spacer(10)
+    Label(
+      Name: "StatusText",
+      Text: "Ready to focus",
+      FontSize: 18,
+      TextColor: "#FF94A3B8",
+      TextAlignment: 1
+    )
+    spacer(18)
+    Label(
+      Name: "SessionText",
+      Text: "Session 1 of 4  ·  0 completed",
+      Width: -2,
+      FontSize: 14,
+      TextColor: "#FF64748B",
+      TextAlignment: 1
+    )
+    spacer(32)
+    Button(
+      Name: "StartButton",
+      Text: "Start focus",
+      Width: -1086,
+      Height: 130,
+      FontSize: 24,
+      FontBold: true,
+      BackgroundColor: "#FFFF6B6B",
+      TextColor: "#FFFFFFFF",
+      Shape: 1
+    )
+    spacer(14)
+    HorizontalArrangement(
+      Name: "ControlRow",
+      Width: -1086,
+      Height: -1,
+      AlignHorizontal: 3,
+      AlignVertical: 2
+    ) {
+      Button(
+        Name: "ResetButton",
+        Text: "Reset",
+        Width: -1045,
+        Height: 100,
+        FontSize: 18,
+        FontBold: true,
+        BackgroundColor: "#FF1E293B",
+        TextColor: "#FFE2E8F0",
+        Shape: 1
+      )
+      Label(
+        Name: "ControlGap",
+        Text: "",
+        Width: 16,
+        Height: 1,
+        FontSize: 1,
+        HasMargins: false,
+        BackgroundColor: "#00000000"
+      )
+      Button(
+        Name: "SkipButton",
+        Text: "Skip",
+        Width: -1045,
+        Height: 100,
+        FontSize: 18,
+        FontBold: true,
+        BackgroundColor: "#FF1E293B",
+        TextColor: "#FFE2E8F0",
+        Shape: 1
+      )
+    }
+    spacer(22)
+    Label(
+      Name: "HintText",
+      Text: "25 min focus  ·  5 min short break  ·  15 min long break",
+      Width: -1088,
+      FontSize: 12,
+      TextColor: "#FF64748B",
+      TextAlignment: 1
+    )
+    Clock(
+      Name: "Timer",
+      TimerEnabled: false,
+      TimerInterval: 1000,
+      TimerAlwaysFires: true
+    )
+    Player(
+      Name: "Chime",
+      Source: "chime.wav",
+      Volume: 85,
+      Loop: false,
+      PlayOnlyInForeground: false
+    )
+    Notifier(Name: "Notifier")
+    TinyDB(Name: "Storage", Namespace: "pomodoro-timer")
+  }
+}

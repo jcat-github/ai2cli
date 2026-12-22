@@ -1,0 +1,32 @@
+// Screen layout lives in this main module. Logic is split across
+// Screen1.logic.ai2 (auto-merged) and lib/helpers.ai2 (explicit import).
+import "lib/helpers.ai2"
+
+screen Screen1(Title: "Modular Counter", BackgroundColor: "#FF0F172A") {
+  VerticalArrangement(
+    Name: "Root",
+    Width: -2,
+    Height: -2,
+    AlignHorizontal: 2,
+    AlignVertical: 2,
+    BackgroundColor: "#FF0F172A"
+  ) {
+    Label(
+      Name: "Heading",
+      Text: "Modular Counter",
+      FontSize: 22,
+      TextColor: "#FFF8FAFC"
+    )
+    Label(
+      Name: "Display",
+      Text: "Count: 0",
+      FontSize: 36,
+      TextColor: "#FF38BDF8"
+    )
+    spacer(8)
+    Button(Name: "AddButton", Text: "Add", Width: 220)
+    spacer(8)
+    Button(Name: "ResetButton", Text: "Reset", Width: 220)
+    TinyDB(Name: "Storage", Namespace: "modular-counter")
+  }
+}
