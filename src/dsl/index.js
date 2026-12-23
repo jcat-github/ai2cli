@@ -21,6 +21,13 @@ const { emitScreenUi, renderScm } = require('./scm-emitter');
 const { emitBlocks, renderBkyXml } = require('./bky-emitter');
 const { validateScreenName } = require('../scaffold');
 const { findProjectRootForScm } = require('../extensions');
+const {
+  getMainScreenName,
+  getScreenTheme,
+  projectConfigUpdates,
+  readProjectProperties,
+  syncProjectConfig,
+} = require('../project-config');
 
 const RESERVED_NAMES = new Set([...DSL_KEYWORDS, ...BUILTIN_NAMES]);
 
@@ -415,6 +422,135 @@ function resolveCompileTarget(targetArg) {
 }
 
 /**
+ * Compile .ai2 sources into memory without writing .scm/.bky files or
+ * touching project configuration. Used by read-only CLI commands so a direct
+ * .ai2 target never mutates the project.
+ */
+function compileTargetInMemory(targetArg) {
+  const resolved = resolveCompileTarget(targetArg);
+  const parseCache = new Map();
+  const screens = [];
+  let projectRoot = null;
+  let projectDir = null;
+  let sourceDir = null;
+  let mainScreenName = null;
+
+  if (resolved.kind === 'project') {
+    const { resolveProject } = require('../scaffold');
+    const project = resolveProject(resolved.dir);
+    projectRoot = project.projectRoot;
+    projectDir = project.projectRoot;
+    sourceDir = project.sourceDir;
+    mainScreenName = project.mainScreenName;
+    const displayPath = makeDisplayPath(projectRoot);
+    const groups = discoverProjectScreens(projectDir, sourceDir, displayPath, parseCache);
+    for (const group of groups) {
+      if (group.files.length === 0) {
+        continue;
+      }
+      const entry =
+        group.files.find((file) => path.basename(file) === `${group.screenName}.ai2`) ||
+        group.files[0];
+      const registry = loadComponentRegistry(projectRoot);
+      const compiled = compileScreen({
+        screenName: group.screenName,
+        files: group.files,
+        entryFile: entry,
+        registry,
+        displayPath,
+        parseCache,
+        projectRoot,
+      });
+      screens.push({
+        ...compiled,
+        dir: group.dir,
+        scmPath: path.join(group.dir, `${group.screenName}.scm`),
+        bkyPath: path.join(group.dir, `${group.screenName}.bky`),
+      });
+    }
+  } else {
+    const file = resolved.file;
+    const dir = path.dirname(file);
+    const stem = path.basename(file).slice(0, -4);
+    const screenName = stem.split('.')[0];
+    validateScreenName(screenName);
+    projectRoot = findProjectRootForScm(file);
+    if (projectRoot) {
+      const projectInfo = readProjectProperties(projectRoot);
+      mainScreenName = projectInfo.mainScreenName || getMainScreenName(projectInfo.properties);
+    }
+    const displayPath = makeDisplayPath(projectRoot || dir);
+    const candidates = screenFileCandidates(dir, screenName);
+    const files = candidates.length > 0 ? candidates : [file];
+    if (!files.some((candidate) => path.resolve(candidate) === path.resolve(file))) {
+      files.unshift(file);
+    }
+    const entry =
+      files.find((candidate) => path.basename(candidate) === `${screenName}.ai2`) ||
+      (path.resolve(file) && files.includes(path.resolve(file))
+        ? path.resolve(file)
+        : files[0]);
+    const registry = loadComponentRegistry(projectRoot);
+    const compiled = compileScreen({
+      screenName,
+      files,
+      entryFile: entry,
+      registry,
+      displayPath,
+      parseCache,
+      projectRoot,
+    });
+    screens.push({
+      ...compiled,
+      dir,
+      scmPath: path.join(dir, `${screenName}.scm`),
+      bkyPath: path.join(dir, `${screenName}.bky`),
+    });
+  }
+
+  if (screens.length === 0) {
+    throw new DslError(`No screens found to compile from ${targetArg}`);
+  }
+
+  let explicitTheme = null;
+  let explicitThemeScreen = null;
+  for (const output of screens) {
+    const theme = getScreenTheme(output.formObject.Properties);
+    if (!theme) {
+      continue;
+    }
+    if (explicitTheme && explicitTheme !== theme) {
+      throw new DslError(
+        `Conflicting screen Theme values: ${explicitThemeScreen} uses "${explicitTheme}" ` +
+          `but ${output.screenName} uses "${theme}". All screens in a project must use the same Theme.`
+      );
+    }
+    explicitTheme = theme;
+    explicitThemeScreen = output.screenName;
+  }
+
+  return {
+    ok: true,
+    target: targetArg,
+    kind: resolved.kind,
+    projectRoot,
+    projectDir,
+    sourceDir,
+    mainScreenName,
+    screens: screens.map((output) => ({
+      screenName: output.screenName,
+      dir: output.dir,
+      scmPath: output.scmPath,
+      bkyPath: output.bkyPath,
+      modules: output.modules,
+      scm: output.scm,
+      bky: output.bky,
+      formObject: output.formObject,
+    })),
+  };
+}
+
+/**
  * Compile one or more .ai2 screens into canonical .scm + .bky files, then run
  * validate and lint on the produced output.
  */
@@ -428,6 +564,7 @@ async function compileTarget(targetArg, options = {}) {
   const outputs = [];
   let projectRoot = null;
   let projectDir = null;
+  let mainScreenName = null;
   let validationTarget = null;
   let displayPath;
   let effectivePackageName = options.packageName;
@@ -437,6 +574,7 @@ async function compileTarget(targetArg, options = {}) {
     const project = resolveProject(resolved.dir);
     projectRoot = project.projectRoot;
     projectDir = project.projectRoot;
+    mainScreenName = project.mainScreenName;
     displayPath = makeDisplayPath(projectRoot);
     const groups = discoverProjectScreens(projectDir, project.sourceDir, displayPath, parseCache);
     for (const group of groups) {
@@ -471,6 +609,10 @@ async function compileTarget(targetArg, options = {}) {
     const screenName = stem.split('.')[0];
     validateScreenName(screenName);
     projectRoot = findProjectRootForScm(file);
+    if (projectRoot) {
+      const projectInfo = readProjectProperties(projectRoot);
+      mainScreenName = projectInfo.mainScreenName || getMainScreenName(projectInfo.properties);
+    }
     displayPath = makeDisplayPath(projectRoot || dir);
     const candidates = screenFileCandidates(dir, screenName);
     const files = candidates.length > 0 ? candidates : [file];
@@ -501,6 +643,36 @@ async function compileTarget(targetArg, options = {}) {
 
   if (outputs.length === 0) {
     throw new DslError(`No screens found to compile from ${targetArg}`);
+  }
+
+  let explicitTheme = null;
+  let explicitThemeScreen = null;
+  for (const output of outputs) {
+    const theme = getScreenTheme(output.formObject.Properties);
+    if (!theme) {
+      continue;
+    }
+    if (explicitTheme && explicitTheme !== theme) {
+      throw new DslError(
+        `Conflicting screen Theme values: ${explicitThemeScreen} uses "${explicitTheme}" ` +
+          `but ${output.screenName} uses "${theme}". All screens in a project must use the same Theme.`
+      );
+    }
+    explicitTheme = theme;
+    explicitThemeScreen = output.screenName;
+  }
+  const updates = {};
+  const mainOutput = mainScreenName
+    ? outputs.find((output) => output.screenName === mainScreenName)
+    : null;
+  if (mainOutput) {
+    Object.assign(updates, projectConfigUpdates(mainOutput.formObject.Properties));
+  }
+  if (!updates.theme && explicitTheme) {
+    updates.theme = explicitTheme;
+  }
+  if (projectRoot && Object.keys(updates).length > 0) {
+    syncProjectConfig(projectRoot, updates);
   }
 
   for (const output of outputs) {
@@ -546,6 +718,7 @@ module.exports = {
   parseDsl: parseModuleSource,
   loadComponentRegistry,
   compileScreen,
+  compileTargetInMemory,
   compileTarget,
   compileDsl: compileTarget,
   renderBkyXml,

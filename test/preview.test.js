@@ -37,6 +37,13 @@ function copySampleProject() {
   };
 }
 
+function addSecondScreen(project) {
+  const scmDir = path.join(project, 'src', 'com', 'example', 'clock');
+  const scm = fs.readFileSync(path.join(scmDir, 'Screen1.scm'), 'utf8');
+  fs.writeFileSync(path.join(scmDir, 'Screen2.scm'), scm.replace('"$Name":"Screen1"', '"$Name":"Screen2"'));
+  fs.copyFileSync(path.join(scmDir, 'Screen1.bky'), path.join(scmDir, 'Screen2.bky'));
+}
+
 function readRequestBody(req) {
   return new Promise((resolve, reject) => {
     const chunks = [];
@@ -46,7 +53,11 @@ function readRequestBody(req) {
   });
 }
 
-function startMockCompanion({ hmacKey = 'emulator' } = {}) {
+function startMockCompanion({
+  hmacKey = 'emulator',
+  resetSeqOnVersion = true,
+  holdValuesMs = 0,
+} = {}) {
   const state = {
     versions: 0,
     posts: [],
@@ -55,13 +66,30 @@ function startMockCompanion({ hmacKey = 'emulator' } = {}) {
     seq: 1,
     lastValuesPoll: 0,
     errors: [],
+    valuesPending: [],
+    valuesWaiters: [],
+    activeValues: 0,
+    maxActiveValues: 0,
+    valuesRequests: 0,
+    failNextNewblocks: false,
+  };
+  const emitValues = (values) => {
+    if (state.valuesWaiters.length > 0) {
+      const waiter = state.valuesWaiters.shift();
+      clearTimeout(waiter.timer);
+      waiter.resolve(values);
+      return;
+    }
+    state.valuesPending.push(...values);
   };
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url, 'http://localhost');
     try {
       if (req.method === 'GET' && url.pathname === '/_getversion') {
         state.versions++;
-        state.seq = 1;
+        if (resetSeqOnVersion) {
+          state.seq = 1;
+        }
         const body = JSON.stringify({
           version: '2.81',
           fingerprint: 'mock-fingerprint',
@@ -75,6 +103,11 @@ function startMockCompanion({ hmacKey = 'emulator' } = {}) {
       }
       if (req.method === 'POST' && url.pathname === '/_newblocks') {
         const body = await readRequestBody(req);
+        if (state.failNextNewblocks) {
+          state.failNextNewblocks = false;
+          req.socket.destroy();
+          return;
+        }
         const params = new URLSearchParams(body.toString('utf8'));
         const code = params.get('code') || '';
         const seq = params.get('seq') || '';
@@ -106,9 +139,29 @@ function startMockCompanion({ hmacKey = 'emulator' } = {}) {
       }
       if (req.method === 'POST' && url.pathname === '/_values') {
         state.lastValuesPoll++;
+        state.valuesRequests++;
+        state.activeValues++;
+        state.maxActiveValues = Math.max(state.maxActiveValues, state.activeValues);
         await readRequestBody(req);
-        res.writeHead(200, { 'Content-Type': 'application/json' });
-        res.end(JSON.stringify({ status: 'OK', values: [] }));
+        let values = state.valuesPending.splice(0);
+        if (values.length === 0 && holdValuesMs > 0) {
+          values = await new Promise((resolve) => {
+            const waiter = { resolve, timer: null };
+            state.valuesWaiters.push(waiter);
+            waiter.timer = setTimeout(() => {
+              const index = state.valuesWaiters.indexOf(waiter);
+              if (index >= 0) {
+                state.valuesWaiters.splice(index, 1);
+              }
+              resolve([]);
+            }, holdValuesMs);
+          });
+        }
+        state.activeValues--;
+        if (!res.destroyed && !res.writableEnded) {
+          res.writeHead(200, { 'Content-Type': 'application/json' });
+          res.end(JSON.stringify({ status: 'OK', values }));
+        }
         return;
       }
       if (req.method === 'PUT') {
@@ -141,13 +194,19 @@ function startMockCompanion({ hmacKey = 'emulator' } = {}) {
       resolve({
         url: `http://127.0.0.1:${server.address().port}`,
         state,
-        close: () =>
-          new Promise((done) => {
+        emitValues,
+        close: () => {
+          for (const waiter of state.valuesWaiters.splice(0)) {
+            clearTimeout(waiter.timer);
+            waiter.resolve([]);
+          }
+          return new Promise((done) => {
             server.close(() => done());
             if (typeof server.closeAllConnections === 'function') {
               server.closeAllConnections();
             }
-          }),
+          });
+        },
       });
     });
   });
@@ -402,6 +461,147 @@ test('preview bridge pushes REPL YAIL and assets, serves endpoints, and live-rel
   assert.ok(logs.some((line) => line.startsWith('connected to Companion')));
 });
 
+test('preview bridge serializes Companion /_values long polls and keeps processing events after screen switches', async () => {
+  const project = copySampleProject();
+  addSecondScreen(project.project);
+  const mock = await startMockCompanion({
+    hmacKey: 'emulator',
+    resetSeqOnVersion: false,
+    holdValuesMs: 5000,
+  });
+  const logs = [];
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    projectId: 'clock',
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: (message) => logs.push(message),
+  });
+
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial YAIL push' });
+    await waitFor(() => mock.state.valuesRequests >= 1, { label: 'initial value poll' });
+
+    // The Companion's /_values handler blocks for up to 10 seconds. This event
+    // deliberately arrives after the bridge's old 1200ms client timeout.
+    await new Promise((resolve) => setTimeout(resolve, 1700));
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen2' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen2' && mock.state.posts.length >= 2,
+      { label: 'screen switch to Screen2' }
+    );
+    assert.equal(mock.state.maxActiveValues, 1, '/_values polls must not overlap');
+    assert.ok(logs.some((line) => line.includes('[companion] pushScreen Screen2')));
+    assert.match(mock.state.posts[1].code, /Screen2/);
+
+    // A later button event must still be processed after the screen switch.
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'value poll after switch' });
+    mock.emitValues([{ type: 'popScreen', status: 'OK' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen1' && mock.state.posts.length >= 3,
+      { label: 'popScreen back to Screen1' }
+    );
+    assert.ok(logs.some((line) => line.includes('[companion] popScreen')));
+    assert.match(mock.state.posts[2].code, /Screen1/);
+    assert.equal(mock.state.errors.length, 0, mock.state.errors.join('; '));
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview bridge preserves sequence state and /_values polling across reconnect', async () => {
+  const project = copySampleProject();
+  addSecondScreen(project.project);
+  const mock = await startMockCompanion({
+    hmacKey: 'emulator',
+    resetSeqOnVersion: false,
+    holdValuesMs: 500,
+  });
+  const logs = [];
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    projectId: 'clock',
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: (message) => logs.push(message),
+  });
+
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial YAIL push' });
+
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'initial value poll' });
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen2' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen2' && mock.state.posts.length >= 2,
+      { label: 'first screen switch' }
+    );
+
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'value poll after first switch' });
+    mock.emitValues([{ type: 'popScreen', status: 'OK' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen1' && mock.state.posts.length >= 3,
+      { label: 'subsequent popScreen event' }
+    );
+
+    // Fail the next push at the transport level after an event switches screens.
+    mock.state.failNextNewblocks = true;
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'value poll before failure' });
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen2' }]);
+    await waitFor(
+      () =>
+        bridge.state.companion &&
+        bridge.state.companion.connected === false &&
+        bridge.state.lastPush &&
+        bridge.state.lastPush.ok === false,
+      { label: 'failed push disconnect' }
+    );
+    assert.equal(bridge.state.screen, 'Screen2');
+    assert.equal(bridge.state.revision, 4);
+
+    // Let the poll loop observe the disconnect and stop before reconnecting.
+    await new Promise((resolve) => setTimeout(resolve, 800));
+    const postsBeforeReconnect = mock.state.posts.length;
+    assert.equal(await bridge.connectCompanion(), true);
+    await waitFor(
+      () =>
+        mock.state.posts.length > postsBeforeReconnect &&
+        bridge.state.lastPush &&
+        bridge.state.lastPush.ok,
+      { label: 'reconnected push' }
+    );
+    assert.equal(mock.state.posts[mock.state.posts.length - 1].seq, 4);
+
+    // Button events must keep flowing after reconnect.
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value polling resumed after reconnect',
+    });
+    mock.emitValues([{ type: 'popScreen', status: 'OK' }]);
+    await waitFor(
+      () =>
+        bridge.state.screen === 'Screen1' &&
+        mock.state.posts.length > postsBeforeReconnect + 1,
+      { label: 'post-reconnect screen switch' }
+    );
+    assert.equal(mock.state.errors.length, 0, mock.state.errors.join('; '));
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
 test('preview bridge reports generation errors without losing the last good YAIL', async () => {
   const project = copySampleProject();
   const mock = await startMockCompanion();
@@ -448,6 +648,83 @@ test('preview bridge reports generation errors without losing the last good YAIL
   }
 });
 
+test('preview bridge compiles .ai2 edits into one rebuild/push and keeps last good YAIL', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai2cli-preview-dsl-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const project = path.join(dir, 'modular-counter');
+  fs.cpSync(path.join(ROOT, 'examples', 'modular-counter'), project, { recursive: true });
+  const screenDir = path.join(project, 'src', 'com', 'example', 'counter');
+  const scmPath = path.join(screenDir, 'Screen1.scm');
+  const bkyPath = path.join(screenDir, 'Screen1.bky');
+  const logicPath = path.join(screenDir, 'Screen1.logic.ai2');
+  const mock = await startMockCompanion();
+  const logs = [];
+  const bridge = createPreviewBridge({
+    scmPath,
+    bkyPath,
+    packageName: 'com.example.counter.Screen1',
+    assetsDir: path.join(project, 'assets'),
+    projectRoot: project,
+    sourceDir: screenDir,
+    screen: 'Screen1',
+    mainScreenName: 'Screen1',
+    packagePrefix: 'com.example.counter',
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: true,
+    debounceMs: 60,
+    log: (message) => logs.push(message),
+  });
+
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial .ai2 push' });
+    assert.equal(bridge.state.revision, 1);
+    const postsBefore = mock.state.posts.length;
+
+    const logic = fs.readFileSync(logicPath, 'utf8');
+    fs.writeFileSync(
+      logicPath,
+      logic.replace('Display.Text = "Count: 0"', 'Display.Text = "Count: live"')
+    );
+    await waitFor(() => bridge.state.revision === 2, { label: '.ai2 recompile' });
+    await waitFor(() => mock.state.posts.length > postsBefore, { label: '.ai2 push' });
+    assert.match(mock.state.posts[mock.state.posts.length - 1].code, /Count: live/);
+    assert.match(fs.readFileSync(bkyPath, 'utf8'), /Count: live/);
+
+    // Generated .scm/.bky writes must not start a second compile/push loop.
+    await new Promise((resolve) => setTimeout(resolve, 400));
+    assert.equal(bridge.state.revision, 2);
+    assert.equal(mock.state.posts.length, postsBefore + 1);
+
+    const goodYail = bridge.yail;
+    fs.writeFileSync(logicPath, 'var broken = (\n');
+    await waitFor(() => bridge.state.generationError, { label: '.ai2 compile error' });
+    assert.equal(bridge.state.ok, false);
+    assert.match(bridge.state.generationError, /Screen1\.logic\.ai2/);
+    assert.equal(bridge.state.revision, 2);
+    assert.equal(bridge.yail, goodYail);
+    assert.equal(mock.state.posts.length, postsBefore + 1);
+
+    fs.writeFileSync(
+      logicPath,
+      logic.replace('Display.Text = "Count: 0"', 'Display.Text = "Count: recovered"')
+    );
+    await waitFor(() => bridge.state.ok && bridge.state.revision === 3, {
+      label: '.ai2 recovery',
+    });
+    await waitFor(() => mock.state.posts.length === postsBefore + 2, {
+      label: '.ai2 recovery push',
+    });
+    assert.match(mock.state.posts[mock.state.posts.length - 1].code, /Count: recovered/);
+    assert.equal(mock.state.errors.length, 0, mock.state.errors.join('; '));
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
 test('preview bridge picks up an assets directory created after startup', async () => {
   const project = copySampleProject();
   fs.rmSync(project.assetsDir, { recursive: true, force: true });
@@ -476,6 +753,89 @@ test('preview bridge picks up an assets directory created after startup', async 
     await waitFor(() => bridge.state.revision > 1, { label: 'late assets rebuild' });
     await waitFor(() => mock.state.puts.length >= 1, { label: 'late asset upload' });
     assert.equal(mock.state.assets.get('late.txt').toString(), 'late asset');
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview state supports compact and fields projections without asset/watcher payloads', async () => {
+  const project = copySampleProject();
+  const mock = await startMockCompanion();
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: true,
+    debounceMs: 50,
+    log: () => {},
+  });
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial push' });
+
+    const full = await (await fetch(`${bridge.url}/preview/state`)).json();
+    assert.ok(Array.isArray(full.assets));
+    assert.ok(full.watcher);
+    assert.ok(full.server);
+    assert.equal(full.screen, 'Screen1');
+
+    const compact = await (await fetch(`${bridge.url}/preview/state?compact=1`)).json();
+    assert.deepEqual(
+      Object.keys(compact).sort(),
+      ['companion', 'generationError', 'lastPush', 'revision', 'screen']
+    );
+    assert.equal(compact.screen, 'Screen1');
+    assert.equal(compact.revision, full.revision);
+    assert.equal(typeof compact.companion.connected, 'boolean');
+    assert.ok('lastError' in compact.companion);
+    assert.equal('assets' in compact, false);
+    assert.equal('watcher' in compact, false);
+    assert.equal('server' in compact, false);
+    assert.equal('screens' in compact, false);
+
+    const fields = await (
+      await fetch(`${bridge.url}/preview/state?fields=screen,revision,companion.connected`)
+    ).json();
+    assert.deepEqual(Object.keys(fields).sort(), ['companion', 'revision', 'screen']);
+    assert.deepEqual(Object.keys(fields.companion), ['connected']);
+
+    const poll = await (
+      await fetch(`${bridge.url}/preview/poll?since=0&timeout=0&compact=1`)
+    ).json();
+    assert.equal('stateSeq' in poll, true);
+    assert.equal(poll.screen, 'Screen1');
+    assert.equal('assets' in poll, false);
+    assert.equal('watcher' in poll, false);
+
+    const sseData = await new Promise((resolve, reject) => {
+      const req = http.get(`${bridge.url}/preview/events?compact=1`, (res) => {
+        res.setEncoding('utf8');
+        let text = '';
+        res.on('data', (chunk) => {
+          text += chunk;
+          const match = text.match(/event: state\ndata: (.*)\n/);
+          if (match) {
+            res.destroy();
+            req.destroy();
+            resolve(JSON.parse(match[1]));
+          }
+        });
+      });
+      req.on('error', (err) => {
+        if (err.code !== 'ECONNRESET') {
+          reject(err);
+        }
+      });
+    });
+    assert.equal('stateSeq' in sseData, true);
+    assert.equal(sseData.screen, 'Screen1');
+    assert.equal('assets' in sseData, false);
+    assert.equal('watcher' in sseData, false);
   } finally {
     await bridge.stop();
     await mock.close();

@@ -14,7 +14,7 @@ const { findComponent, formatComponentList, formatComponentDescriptor } = requir
 const { buildProject } = require('./build');
 const { initProject, addScreen, addAsset } = require('./scaffold');
 const { inspectTarget, runDoctor } = require('./inspect');
-const { addExtension, loadExternalComponents } = require('./extensions');
+const { addExtension, loadExternalComponents, findProjectRootForScm } = require('./extensions');
 const { compileTarget } = require('./dsl');
 
 const VERSION = require('../package.json').version;
@@ -30,17 +30,18 @@ function usage() {
     '  ai2cli add-asset <file> --root <project> [--name <targetName>]',
     '  ai2cli add-extension <file.aix> --root <project>',
     '  ai2cli compile <project-dir | file.ai2> [options]  (compile .ai2 DSL to .scm/.bky)',
-    '  ai2cli tree <project-dir | .scm> [options]        (alias: inspect)',
+    '  ai2cli tree <project-dir | .scm | .ai2> [options]  (alias: inspect)',
     '  ai2cli doctor [options]                           (read-only environment check)',
     '  ai2cli generate-yail <target> [options]',
     '  ai2cli generate-yail --screen <Screen> [--root <dir>] [options]',
     '  ai2cli preview <target> [options]',
-    '  ai2cli validate <project-dir | .scm> [options]   (alias: check)',
-    '  ai2cli lint <project-dir | .scm> [--strict] [--json]',
+    '  ai2cli validate <project-dir | .scm | .ai2> [options]   (alias: check)',
+    '  ai2cli lint <project-dir | .scm | .ai2> [--strict] [--json]',
     '  ai2cli export <project-dir> [--out <file.aia>] [--no-yail] [options]',
     '  ai2cli import <file.aia> --out <project-dir> [options]',
-    '  ai2cli describe [ComponentName] [--root <project>] (list components or show metadata/templates)',
+    '  ai2cli describe [ComponentName] [--root <project|.ai2>] (list components or show metadata/templates)',
     '  ai2cli build <project-dir | .aia> [--apk | --aab] [--out <file>] [options]',
+    '  ai2cli help [command]                              (command-specific help)',
     '',
     'Target can be:',
     '  - a .scm file (its sibling .bky and .yail are used by default)',
@@ -48,7 +49,7 @@ function usage() {
     '  - a screen name such as Screen1 (searched under the current directory)',
     '',
     'Options:',
-    '  --screen <name>     Screen name used for directory/name targets (default: Screen1)',
+    '  --screen <name>     Screen name used for directory/name targets, or tree filter (default: Screen1)',
     '  --root <dir>        Project directory to search for a screen name, or',
     '                      the project root for add-screen/add-asset',
     '  --bky <path>        Blocks file (default: sibling .bky of the .scm)',
@@ -77,7 +78,13 @@ function usage() {
     '  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)',
     '  --verbose           Forward engine/browser logs to stderr',
     '  --strict            Fail on warnings (lint and validate)',
-    '  --json              Lint only: print structured JSON results',
+    '  --json              Structured JSON output (tree, validate, lint)',
+    '  --summary           Tree only: compact screen/component/event/procedure summary',
+    '  --depth <n>         Tree only: maximum component nesting depth (0 = screen root only)',
+    '  --no-props          Tree only: omit identifying component properties',
+    '  --dsl               Describe only: show .ai2-oriented usage without .bky snippets',
+    '  --no-snippets       Describe only: omit .bky mutation snippets',
+    '  --quiet             Validate/lint only: suppress success output, keep diagnostics',
     '',
     'Preview options:',
     '  --port <n>          Loopback/LAN HTTP port for the preview bridge (default: 8000)',
@@ -102,6 +109,182 @@ function usage() {
   ].join('\n');
 }
 
+const COMMAND_HELP = {
+  init: `Usage: ai2cli init <dir> --name <AppName> [--package <com.example.app>]
+
+Create a new App Inventor project in a new or empty directory, then validate it.
+
+Options:
+  --name <name>       AppName (required)
+  --package <name>    Java package identifier (default: com.example.<sanitized-name>)
+  -h, --help          Show this help`,
+  'add-screen': `Usage: ai2cli add-screen <ScreenName> --root <project>
+
+Add a screen to an existing project using its package path.
+
+Options:
+  --root <dir>        Project directory (required)
+  -h, --help          Show this help`,
+  'add-asset': `Usage: ai2cli add-asset <file> --root <project> [--name <targetName>]
+
+Copy an asset safely under the project's assets/ directory.
+
+Options:
+  --root <dir>        Project directory (required)
+  --name <name>       Target asset filename
+  -h, --help          Show this help`,
+  'add-extension': `Usage: ai2cli add-extension <file.aix> --root <project>
+
+Install an external component package under assets/external_comps/.
+
+Options:
+  --root <dir>        Project directory (required)
+  -h, --help          Show this help`,
+  compile: `Usage: ai2cli compile <project-dir | file.ai2> [options]
+
+Compile .ai2 DSL modules to canonical .scm/.bky files, then validate and lint.
+
+Options:
+  --strict            Fail on lint warnings
+  --package <name>    Package/qualified form name override
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  tree: `Usage: ai2cli tree <project-dir | .scm | .ai2> [options]  (alias: inspect)
+
+Print a read-only component hierarchy and top-level block summary.
+
+Options:
+  --screen <name>     Only show the named screen
+  --summary           Compact screen/component/event/procedure summary
+  --depth <n>         Maximum component nesting depth (0 = screen root only)
+  --no-props          Omit identifying component properties
+  --json              Print structured JSON
+  -h, --help          Show this help`,
+  doctor: `Usage: ai2cli doctor [options]
+
+Run a read-only environment readiness check.
+
+Options:
+  --adb <path>        adb executable path
+  --toolchain <dir>   Buildserver toolchain directory
+  --java <path>       Java executable path
+  --ant <path>        Ant executable path
+  -h, --help          Show this help`,
+  'generate-yail': `Usage: ai2cli generate-yail <target> [options]
+       ai2cli generate-yail --screen <Screen> [--root <dir>] [options]
+
+Generate app-mode or REPL-mode YAIL for a screen.
+
+Options:
+  --screen <name>     Screen name (default: Screen1)
+  --root <dir>        Project directory for screen-name targets
+  --bky <path>        Blocks file (default: sibling .bky of the .scm)
+  --package <name>    Package/qualified form name
+  --out <path>        Output .yail path (default: sibling .yail)
+  --repl              Generate REPL-style YAIL instead of app YAIL
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  preview: `Usage: ai2cli preview <project-dir | .scm | .ai2> [options]
+
+Validate the project and serve a live Companion preview bridge.
+
+Options:
+  --screen <name>     Starting screen (default: main screen from project.properties)
+  --root <dir>        Project directory for screen-name targets
+  --port <n>          HTTP port for the preview bridge (default: 8000)
+  --lan               Bind all interfaces and require the session code off-loopback
+  --code <code>       Session code for --lan (default: random six letters)
+  --usb               Configure adb reverse/forward and launch Companion direct mode
+  --device <serial>   ADB device serial when more than one device is connected
+  --adb <path>        adb executable path for preview --usb
+  --companion-url <u> Push to a Companion HTTPD at this URL (default: 127.0.0.1:8001)
+  --no-watch          Do not watch project files for live reload
+  --no-push           Serve before/without pushing to a Companion
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  validate: `Usage: ai2cli validate <project-dir | .scm | .ai2> [options]  (alias: check)
+
+Run static checks and dry-run YAIL generation without writing files.
+
+Options:
+  --package <name>    Package/qualified form name override
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  --strict            Fail on warnings
+  --json              Print structured JSON results
+  --quiet             Suppress success output, keep diagnostics
+  -h, --help          Show this help`,
+  lint: `Usage: ai2cli lint <project-dir | .scm | .ai2> [options]
+
+Run fast, offline semantic lint checks.
+
+Options:
+  --strict            Fail on warnings
+  --json              Print structured JSON results
+  --quiet             Suppress success output, keep diagnostics
+  -h, --help          Show this help`,
+  export: `Usage: ai2cli export <project-dir> [options]
+
+Package a deterministic .aia archive.
+
+Options:
+  --out <path>        Output .aia path (default: <project-dir>.aia)
+  --no-yail           Omit fresh generated .yail from the archive
+  --aia               Explicit .aia output format (default)
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  import: `Usage: ai2cli import <file.aia> --out <project-dir> [options]
+
+Safely unpack an .aia archive into a new or empty directory and validate it.
+
+Options:
+  --out <path>        Extracted project directory (required)
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  describe: `Usage: ai2cli describe [ComponentName] [options]
+
+List components, or show one component's metadata and usage.
+
+Options:
+  --root <dir | .ai2> Project directory (or .ai2 file) for external component descriptors
+  --dsl               Show .ai2-oriented property/event/method usage, no .bky snippets
+  --no-snippets       Omit .bky mutation snippets, keep metadata
+  -h, --help          Show this help`,
+  build: `Usage: ai2cli build <project-dir | .aia> [options]
+
+Release-only build through the upstream buildserver.
+
+Options:
+  --apk               Build an APK (default)
+  --aab               Build an Android App Bundle
+  --out <path>        Output artifact path
+  --dex-cache <dir>   Shared dex cache directory (default: .toolchain/dex-cache)
+  --keystore <file>   Sign with this keystore by injecting it into the temporary .aia
+  --toolchain <dir>   Buildserver toolchain directory
+  --user-name <name>  Buildserver user name for debug key CN (default: ai2cli)
+  --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
+  --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  help: `Usage: ai2cli help [command]
+
+Show global usage, or command-specific help for a command such as preview or tree.`,
+};
+
+const COMMAND_ALIASES = { check: 'validate', inspect: 'tree' };
+
+function commandHelp(command) {
+  if (!command) {
+    return usage();
+  }
+  const canonical = COMMAND_ALIASES[command] || command;
+  return COMMAND_HELP[canonical] || null;
+}
+
 function parseArgs(argv) {
   const opts = {
     runtime: 'auto',
@@ -118,6 +301,12 @@ function parseArgs(argv) {
     buildExt: 'apk',
     strict: false,
     json: false,
+    summary: false,
+    depth: null,
+    noProps: false,
+    dsl: false,
+    noSnippets: false,
+    quiet: false,
   };
   const positional = [];
   let apkFlag = false;
@@ -210,6 +399,30 @@ function parseArgs(argv) {
         break;
       case '--json':
         opts.json = true;
+        break;
+      case '--summary':
+        opts.summary = true;
+        break;
+      case '--depth': {
+        const raw = need(arg, argv[++i]);
+        const value = Number(raw);
+        if (!Number.isInteger(value) || value < 0) {
+          throw new Error(`Invalid --depth value: ${raw}`);
+        }
+        opts.depth = value;
+        break;
+      }
+      case '--no-props':
+        opts.noProps = true;
+        break;
+      case '--dsl':
+        opts.dsl = true;
+        break;
+      case '--no-snippets':
+        opts.noSnippets = true;
+        break;
+      case '--quiet':
+        opts.quiet = true;
         break;
       case '--port': {
         const value = Number(need(arg, argv[++i]));
@@ -459,19 +672,35 @@ function resolvePackageName(scmPath, opts) {
 
 async function main(argv) {
   const { positional, opts } = parseArgs(argv);
+  const [command, target, ...extra] = positional;
   if (opts.help) {
-    console.log(usage());
+    const help = command ? commandHelp(command) : null;
+    console.log(help || usage());
     return 0;
   }
   if (opts.version) {
     console.log(`ai2cli ${VERSION} (appinventor-sources ${UPSTREAM_COMMIT})`);
     return 0;
   }
+  if (command === 'help') {
+    if (extra.length > 0) {
+      throw new Error(`Unexpected extra argument(s): ${extra.join(' ')}`);
+    }
+    if (!target) {
+      console.log(usage());
+      return 0;
+    }
+    const help = commandHelp(target);
+    if (!help) {
+      throw new Error(`Unknown command: ${target}`);
+    }
+    console.log(help);
+    return 0;
+  }
   if (positional.length === 0) {
     console.log(usage());
     return 1;
   }
-  const [command, target, ...extra] = positional;
   if (extra.length > 0) {
     throw new Error(`Unexpected extra argument(s): ${extra.join(' ')}`);
   }
@@ -626,9 +855,17 @@ function runAddExtension(file, opts) {
 
 function runTree(target, opts) {
   if (!target) {
-    throw new Error('tree requires a project directory or .scm file');
+    throw new Error('tree requires a project directory, .scm, or .ai2 file');
   }
-  process.stdout.write(inspectTarget(target));
+  process.stdout.write(
+    inspectTarget(target, {
+      screen: opts.screenExplicit ? opts.screen : null,
+      summary: opts.summary,
+      depth: opts.depth,
+      noProps: opts.noProps,
+      json: opts.json,
+    })
+  );
   return 0;
 }
 
@@ -687,7 +924,7 @@ function printValidationReport(result) {
 
 async function runValidate(target, opts) {
   if (!target) {
-    throw new Error('validate requires a project directory or .scm file');
+    throw new Error('validate requires a project directory, .scm, or .ai2 file');
   }
   const result = await validateProject({
     target,
@@ -696,13 +933,50 @@ async function runValidate(target, opts) {
     verbose: opts.verbose,
     strict: opts.strict,
   });
+  if (opts.json) {
+    console.log(
+      JSON.stringify(
+        {
+          ok: result.ok,
+          strict: result.strict,
+          target: result.target,
+          scope: result.scope,
+          errors: result.errors,
+          warnings: result.warnings,
+          screens: result.screens.map((screen) => ({
+            name: screen.name,
+            packageName: screen.packageName,
+            runtime: screen.runtime,
+            blockCount: screen.blockCount,
+            topLevelBlockCount: screen.topLevelBlockCount,
+            hasEvents: screen.hasEvents,
+            componentCount: screen.components.length,
+          })),
+          assets: result.assets.length,
+          assetReferences: result.assetReferences.length,
+        },
+        null,
+        2
+      )
+    );
+    return result.ok ? 0 : 1;
+  }
+  if (opts.quiet) {
+    for (const warning of result.warnings) {
+      console.log(`  warning: ${warning}`);
+    }
+    for (const error of result.errors) {
+      console.error(`  error: ${error}`);
+    }
+    return result.ok ? 0 : 1;
+  }
   printValidationReport(result);
   return result.ok ? 0 : 1;
 }
 
 function runLint(target, opts) {
   if (!target) {
-    throw new Error('lint requires a project directory or .scm file');
+    throw new Error('lint requires a project directory, .scm, or .ai2 file');
   }
   const result = lintTarget(target);
   const failed = result.errors.length > 0 || (opts.strict && result.warnings.length > 0);
@@ -723,6 +997,15 @@ function runLint(target, opts) {
         2
       )
     );
+    return failed ? 1 : 0;
+  }
+  if (opts.quiet) {
+    for (const issue of result.warnings) {
+      console.log(`  warning: ${formatIssue(issue)}`);
+    }
+    for (const error of result.errors) {
+      console.error(`  error: ${error}`);
+    }
     return failed ? 1 : 0;
   }
   const scopeLabel = result.scope === 'screen' ? 'screen' : 'project';
@@ -871,19 +1154,53 @@ async function runBuild(target, opts) {
 }
 
 function runDescribe(name, opts = {}) {
-  const root = opts.root ? path.resolve(opts.root) : null;
+  let effectiveName = name;
+  let rootValue = opts.root;
+  if (name) {
+    const absoluteName = path.resolve(name);
+    let stat = null;
+    try {
+      stat = fs.statSync(absoluteName);
+    } catch (_) {
+      // Not a path; treat it as a component name.
+    }
+    if (stat && stat.isFile() && /\.ai2$/i.test(absoluteName)) {
+      effectiveName = null;
+      rootValue = rootValue || absoluteName;
+    }
+  }
+  let root = null;
+  if (rootValue) {
+    const absoluteRoot = path.resolve(rootValue);
+    let rootStat = null;
+    try {
+      rootStat = fs.statSync(absoluteRoot);
+    } catch (_) {
+      rootStat = null;
+    }
+    if (rootStat && rootStat.isFile() && /\.ai2$/i.test(absoluteRoot)) {
+      root = findProjectRootForScm(absoluteRoot) || path.dirname(absoluteRoot);
+    } else {
+      root = absoluteRoot;
+    }
+  }
   const external = root ? loadExternalComponents(root) : { components: [] };
-  if (!name) {
+  if (!effectiveName) {
     console.log(formatComponentList(external.components));
     return 0;
   }
-  const component = findComponent(name, external.components);
+  const component = findComponent(effectiveName, external.components);
   if (!component) {
     throw new Error(
-      `Unknown component: ${name}. Run "ai2cli describe" to list available components.`
+      `Unknown component: ${effectiveName}. Run "ai2cli describe" to list available components.`
     );
   }
-  console.log(formatComponentDescriptor(component));
+  console.log(
+    formatComponentDescriptor(component, {
+      dsl: opts.dsl,
+      noSnippets: opts.noSnippets,
+    })
+  );
   return 0;
 }
 
@@ -920,6 +1237,8 @@ async function runPreview(target, opts) {
     if (fs.existsSync(absoluteTarget)) {
       if (fs.statSync(absoluteTarget).isFile() && /\.scm$/i.test(absoluteTarget)) {
         selectedScreen = path.basename(absoluteTarget, path.extname(absoluteTarget));
+      } else if (fs.statSync(absoluteTarget).isFile() && /\.ai2$/i.test(absoluteTarget)) {
+        selectedScreen = path.basename(absoluteTarget, path.extname(absoluteTarget)).split('.')[0];
       }
     } else if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !target.includes(path.sep)) {
       selectedScreen = target;
@@ -932,7 +1251,25 @@ async function runPreview(target, opts) {
     selectedScreen = mainScreenName;
   }
   const targetOpts = { ...opts, screen: selectedScreen };
-  const { scmPath } = resolveTarget(target, targetOpts);
+  let resolvedTarget = target;
+  if (target) {
+    const absoluteTarget = path.resolve(target);
+    if (
+      fs.existsSync(absoluteTarget) &&
+      fs.statSync(absoluteTarget).isFile() &&
+      /\.ai2$/i.test(absoluteTarget)
+    ) {
+      // Previewing a .ai2 file compiles it once, then the bridge watches it
+      // and recompiles on subsequent edits.
+      await compileTarget(absoluteTarget, {
+        runtime: opts.runtime,
+        verbose: opts.verbose,
+      });
+      const screenName = path.basename(absoluteTarget, path.extname(absoluteTarget)).split('.')[0];
+      resolvedTarget = path.join(path.dirname(absoluteTarget), `${screenName}.scm`);
+    }
+  }
+  const { scmPath } = resolveTarget(resolvedTarget, targetOpts);
   const bkyPath = opts.bky
     ? path.resolve(opts.bky)
     : scmPath.replace(/\.scm$/i, '.bky');

@@ -73,13 +73,17 @@ test('init creates a metadata-accurate project and full Phase 5 round-trip works
   );
   const parsed = parseScm(fs.readFileSync(screenPath, 'utf8'));
   assert.equal(parsed.formName, 'Screen1');
+  assert.equal(parsed.formObject.Properties.Theme, 'Classic');
   assert.equal(String(parsed.formObject.YaVersion), upstreamYaVersion());
   assert.equal(String(parsed.formObject.Properties.$Version), String(form.version));
   assert.ok(parsed.formObject.Properties.Uuid);
   assert.deepEqual(parsed.formObject.Properties.$Components, []);
 
   const bkyPath = path.join(project, 'src', 'com', 'example', 'myapp', 'Screen1.bky');
-  assert.match(fs.readFileSync(bkyPath, 'utf8'), /https:\/\/google\.com/);
+  assert.match(
+    fs.readFileSync(bkyPath, 'utf8'),
+    /<xml xmlns="https:\/\/developers\.google\.com\/blockly\/xml"><\/xml>/
+  );
   assert.ok(fs.statSync(path.join(project, 'assets')).isDirectory());
 
   const addScreen = runCli(['add-screen', 'SettingsScreen', '--root', project]);
@@ -96,6 +100,7 @@ test('init creates a metadata-accurate project and full Phase 5 round-trip works
   );
   const settings = parseScm(fs.readFileSync(settingsPath, 'utf8'));
   assert.equal(settings.formName, 'SettingsScreen');
+  assert.equal(settings.formObject.Properties.Theme, 'Classic');
   assert.equal(String(settings.formObject.YaVersion), upstreamYaVersion());
   assert.equal(String(settings.formObject.Properties.$Version), String(form.version));
   assert.notEqual(
@@ -184,6 +189,46 @@ test('init refuses non-empty targets and invalid app or package identifiers', ()
   ]);
   assert.notEqual(keywordPackage.status, 0);
   assert.match(keywordPackage.stderr, /package/i);
+});
+
+test('add-screen uses the project theme instead of a hardcoded screen default', () => {
+  const tmp = tempDir('ai2cli-phase5-theme-');
+  const project = path.join(tmp, 'themed-app');
+  const init = runCli(['init', project, '--name', 'ThemedApp']);
+  assert.equal(init.status, 0, init.stderr);
+
+  const propertiesPath = path.join(project, 'youngandroidproject', 'project.properties');
+  fs.writeFileSync(
+    propertiesPath,
+    fs.readFileSync(propertiesPath, 'utf8').replace(/^theme=Classic$/m, 'theme=AppTheme'),
+    'utf8'
+  );
+  const mainScmPath = path.join(
+    project,
+    'src',
+    'com',
+    'example',
+    'themedapp',
+    'Screen1.scm'
+  );
+  fs.writeFileSync(
+    mainScmPath,
+    fs.readFileSync(mainScmPath, 'utf8').replace('"Theme":"Classic"', '"Theme":"AppTheme"'),
+    'utf8'
+  );
+
+  const addScreen = runCli(['add-screen', 'SettingsScreen', '--root', project]);
+  assert.equal(addScreen.status, 0, addScreen.stderr);
+  const settingsPath = path.join(
+    project,
+    'src',
+    'com',
+    'example',
+    'themedapp',
+    'SettingsScreen.scm'
+  );
+  const settings = parseScm(fs.readFileSync(settingsPath, 'utf8'));
+  assert.equal(settings.formObject.Properties.Theme, 'AppTheme');
 });
 
 test('add-screen validates screen names and refuses duplicate screens', () => {
@@ -325,6 +370,69 @@ test('tree summarizes component hierarchy and top-level blocks; .scm target work
   assert.equal(globalTree.status, 0, globalTree.stderr);
   assert.match(globalTree.stdout, /global counter/);
   assert.match(globalTree.stdout, /event Button1\.Click/);
+});
+
+test('tree projection flags support summary, screen, depth, no-props, and json', () => {
+  const tmp = tempDir('ai2cli-phase5-tree-flags-');
+  const sample = path.join(tmp, 'sample');
+  fs.cpSync(path.join(ROOT, 'examples', 'sample-project'), sample, { recursive: true });
+
+  const summary = runCli(['tree', sample, '--summary']);
+  assert.equal(summary.status, 0, summary.stderr);
+  assert.equal(summary.stdout.trim(), 'Screen1:6/Click(Button1)/');
+
+  const projected = runCli([
+    'tree',
+    sample,
+    '--screen',
+    'Screen1',
+    '--depth',
+    '1',
+    '--no-props',
+  ]);
+  assert.equal(projected.status, 0, projected.stderr);
+  assert.match(projected.stdout, /Screen1 \(Form\)/);
+  assert.match(projected.stdout, /HorizontalArrangement1/);
+  assert.match(projected.stdout, /Clock1/);
+  assert.doesNotMatch(projected.stdout, /Button1 \(Button\)/);
+  assert.doesNotMatch(projected.stdout, /Title="ClockTest"/);
+
+  const missing = runCli(['tree', sample, '--screen', 'NoSuchScreen']);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.stderr, /Screen NoSuchScreen not found/);
+
+  const jsonResult = runCli(['tree', sample, '--json']);
+  assert.equal(jsonResult.status, 0, jsonResult.stderr);
+  const data = JSON.parse(jsonResult.stdout);
+  assert.equal(data.project.name, 'clock');
+  assert.equal(data.screens.length, 1);
+  assert.equal(data.screens[0].name, 'Screen1');
+  assert.equal(data.screens[0].componentCount, 6);
+  assert.equal(data.screens[0].components.name, 'Screen1');
+  assert.equal(data.screens[0].components.children.length, 3);
+  assert.equal(data.screens[0].blocks.topLevelCount, 1);
+  assert.deepEqual(data.screens[0].blocks.events, ['Button1.Click']);
+
+  const jsonSummary = runCli(['tree', sample, '--summary', '--json']);
+  assert.equal(jsonSummary.status, 0, jsonSummary.stderr);
+  const summaryData = JSON.parse(jsonSummary.stdout);
+  assert.equal(summaryData.screens[0].componentCount, 6);
+  assert.deepEqual(summaryData.screens[0].events, ['Button1.Click']);
+  assert.deepEqual(summaryData.screens[0].procedures, []);
+
+  const jsonDepth = runCli([
+    'tree',
+    sample,
+    '--depth',
+    '0',
+    '--no-props',
+    '--json',
+  ]);
+  assert.equal(jsonDepth.status, 0, jsonDepth.stderr);
+  const depthData = JSON.parse(jsonDepth.stdout);
+  assert.equal(depthData.screens[0].components.name, 'Screen1');
+  assert.equal('properties' in depthData.screens[0].components, false);
+  assert.equal('children' in depthData.screens[0].components, false);
 });
 
 test('doctor reports core readiness and fake or missing optional tools', () => {

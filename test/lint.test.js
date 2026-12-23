@@ -409,3 +409,32 @@ test('lint analysis on the sample project stays under 20 ms', () => {
   assert.equal(result.warnings.length, 0, JSON.stringify(result.warnings));
   assert.ok(elapsedMs < 20, `lint took ${elapsedMs.toFixed(2)}ms`);
 });
+
+test('lint --quiet suppresses success headers and keeps diagnostics', () => {
+  const clean = runCli(['lint', SAMPLE, '--quiet']);
+  assert.equal(clean.status, 0, clean.stderr);
+  assert.equal(clean.stdout.trim(), '');
+
+  const project = tempProject('ai2cli-lint-quiet-');
+  writeBky(
+    project,
+    wrapXml(
+      `<block type="math_number" id="orphan1" x="40" y="40"><field name="NUM">7</field></block>`
+    )
+  );
+  const warned = runCli(['lint', project, '--quiet']);
+  assert.equal(warned.status, 0, warned.stderr);
+  assert.match(warned.stdout, /warning: .*\[orphan-block\]/);
+  assert.doesNotMatch(warned.stdout, /Lint warnings/);
+
+  const strict = runCli(['lint', project, '--quiet', '--strict']);
+  assert.equal(strict.status, 1, strict.stderr);
+  assert.match(strict.stdout, /\[orphan-block\]/);
+  assert.doesNotMatch(strict.stdout, /Lint FAILED/);
+
+  writeBky(project, '<xml><broken>');
+  const bad = runCli(['lint', project, '--quiet']);
+  assert.equal(bad.status, 1, bad.stderr);
+  assert.match(bad.stderr, /error:/);
+  assert.doesNotMatch(bad.stderr + bad.stdout, /Lint FAILED/);
+});

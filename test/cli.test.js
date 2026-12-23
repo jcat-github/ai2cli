@@ -86,3 +86,57 @@ test('CLI fails clearly when .bky is missing', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /Blocks file not found/);
 });
+
+test('CLI per-command help covers preview/tree options without unrelated flags', () => {
+  const preview = runCli(['help', 'preview']);
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /Usage: ai2cli preview/);
+  for (const flag of ['--port', '--lan', '--usb', '--no-watch', '--companion-url']) {
+    assert.match(preview.stdout, new RegExp(flag));
+  }
+  for (const flag of ['--keystore', '--aia', '--no-yail', '--repl', '--json', '--strict']) {
+    assert.doesNotMatch(preview.stdout, new RegExp(flag));
+  }
+
+  const previewFlagHelp = runCli(['preview', '--help']);
+  assert.equal(previewFlagHelp.status, 0, previewFlagHelp.stderr);
+  assert.equal(previewFlagHelp.stdout.trim(), preview.stdout.trim());
+
+  const treeHelp = runCli(['tree', '--help']);
+  assert.equal(treeHelp.status, 0, treeHelp.stderr);
+  assert.match(treeHelp.stdout, /--summary/);
+  assert.match(treeHelp.stdout, /--depth/);
+  assert.match(treeHelp.stdout, /--no-props/);
+
+  const globalHelp = runCli(['--help']);
+  assert.equal(globalHelp.status, 0, globalHelp.stderr);
+  assert.match(globalHelp.stdout, /generate-yail/);
+});
+
+test('validate --json is structured and --quiet suppresses success output', () => {
+  const jsonResult = runCli(['validate', SAMPLE, '--json']);
+  assert.equal(jsonResult.status, 0, jsonResult.stderr);
+  const data = JSON.parse(jsonResult.stdout);
+  assert.equal(data.ok, true);
+  assert.deepEqual(data.errors, []);
+  assert.equal(data.screens.length, 1);
+  assert.equal(data.screens[0].name, 'Screen1');
+  assert.equal(data.screens[0].componentCount, 6);
+  assert.equal('yail' in data.screens[0], false);
+
+  const quietClean = runCli(['validate', SAMPLE, '--quiet']);
+  assert.equal(quietClean.status, 0, quietClean.stderr);
+  assert.equal(quietClean.stdout.trim(), '');
+
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ai2cli-validate-quiet-'));
+  const project = path.join(tmp, 'sample-project');
+  fs.cpSync(SAMPLE, project, { recursive: true });
+  const bkyPath = path.join(project, 'src', 'com', 'example', 'clock', 'Screen1.bky');
+  fs.writeFileSync(bkyPath, '<xml><broken>');
+
+  const quietBad = runCli(['validate', project, '--quiet']);
+  assert.notEqual(quietBad.status, 0);
+  assert.match(quietBad.stderr, /error:/);
+  assert.doesNotMatch(quietBad.stdout, /Validation FAILED/);
+  assert.doesNotMatch(quietBad.stdout, /screen Screen1/);
+});

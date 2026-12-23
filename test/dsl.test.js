@@ -369,6 +369,270 @@ test('rejects duplicate globals, procedures, events, and component names cleanly
   }
 });
 
+test('emits native local declarations and let expressions with lexical scopes', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "Display", Text: "")
+}
+var count = 1
+var items = [1, 2]
+to bump(v) -> v + 1
+to compute(x) -> let y = bump(x) in y * 2
+to nested(x) -> let a = x + 1 in let b = a * 2 in b + 1
+to computeWithBody(x) {
+  Display.Text = "before"
+  local inner = x + 1
+  Display.Text = "after"
+  return inner
+}
+when Screen1.Initialize {
+  local temp = bump(count)
+  Display.Text = join(compute(temp), nested(temp))
+  for i from 1 to 2 step 1 {
+    local loopValue = bump(i)
+    count = count + loopValue
+  }
+  if true {
+    local temp = 99
+    count = count + temp
+  }
+  count = count + bump(temp)
+  items = mapList(items, "x", let y = x + 1 in y * 2)
+  Display.Text = join(computeWithBody(count))
+}
+`
+  );
+
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  const count = (pattern) => (bky.match(new RegExp(pattern, 'g')) || []).length;
+
+  assert.ok(count('type="local_declaration_statement"') >= 3);
+  assert.ok(count('type="local_declaration_expression"') >= 2);
+  assert.match(
+    bky,
+    /type="local_declaration_statement"[^>]*>\s*<mutation[^>]*>\s*<localname name="temp"\s*\/>\s*<\/mutation>\s*<field name="VAR0">temp<\/field>/
+  );
+  assert.match(
+    bky,
+    /type="local_declaration_expression"[^>]*>\s*<mutation[^>]*>\s*<localname name="y"\s*\/>\s*<\/mutation>\s*<field name="VAR0">y<\/field>/
+  );
+  assert.match(bky, /<field name="VAR">temp<\/field>/);
+  assert.match(bky, /<field name="VAR">loopValue<\/field>/);
+  assert.match(bky, /<field name="VAR">y<\/field>/);
+  assert.doesNotMatch(bky, /<field name="VAR">global temp<\/field>/);
+  assert.doesNotMatch(bky, /<field name="VAR">global loopValue<\/field>/);
+  assert.doesNotMatch(bky, /<field name="VAR">global y<\/field>/);
+  assert.ok(
+    count('type="controls_do_then_return"') >= 2,
+    'statements before locals and final returns should use controls_do_then_return'
+  );
+});
+
+test('rejects duplicate, conflicting, reserved, and builtin local names', async (t) => {
+  const cases = [
+    {
+      label: 'duplicate locals in one block',
+      source: 'when Screen1.Initialize { local x = 1; local x = 2; L.Text = join(x) }',
+      pattern: /Duplicate local variable "x" in the same scope/,
+    },
+    {
+      label: 'local conflicts with procedure parameter',
+      source: 'to f(x) { local x = 1; L.Text = join(x) }',
+      pattern: /Local variable "x" conflicts with a parameter or loop variable in the same scope/,
+    },
+    {
+      label: 'local conflicts with loop variable',
+      source: 'when Screen1.Initialize { for each x in [1] { local x = 2; L.Text = join(x) } }',
+      pattern: /Local variable "x" conflicts with a parameter or loop variable in the same scope/,
+    },
+    {
+      label: 'local keyword name',
+      source: 'when Screen1.Initialize { local true = 1; L.Text = join(true) }',
+      pattern: /Local variable name "true" is reserved/,
+    },
+    {
+      label: 'local builtin name',
+      source: 'when Screen1.Initialize { local length = 1; L.Text = join(length) }',
+      pattern: /Local variable name "length" is reserved/,
+    },
+    {
+      label: 'let builtin name',
+      source: 'when Screen1.Initialize { L.Text = join(let join = 1 in join) }',
+      pattern: /Local variable name "join" is reserved/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+}
+${item.source}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /Screen1\.ai2:\d+:\d+/, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('compile syncs app-level project.properties from explicit .ai2 screen properties', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  const propertiesPath = path.join(dir, 'youngandroidproject', 'project.properties');
+  fs.appendFileSync(propertiesPath, 'theme=Classic\n', 'utf8');
+  writeFile(dir, 'assets/icon.png', 'icon');
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1(
+  Theme: "AppTheme",
+  Sizing: "Fixed",
+  ActionBar: true,
+  PrimaryColor: "#FF123456",
+  PrimaryColorDark: "#FF111111",
+  AccentColor: "#FFABCDEF",
+  Icon: "icon.png",
+  AppName: "Synced App",
+  VersionCode: 2,
+  VersionName: "2.5",
+  AndroidMinSdk: 21,
+  DefaultFileScope: "Shared"
+) {
+  Label(Name: "L", Text: "hello")
+}
+`
+  );
+
+  const result = runCli(['compile', dir, '--strict']);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const properties = fs.readFileSync(propertiesPath, 'utf8');
+  for (const line of [
+    'theme=AppTheme',
+    'sizing=Fixed',
+    'actionbar=true',
+    'color.primary=#123456',
+    'color.primary.dark=#111111',
+    'color.accent=#ABCDEF',
+    'icon=icon.png',
+    'aname=Synced App',
+    'versioncode=2',
+    'versionname=2.5',
+    'androidminsdk=21',
+    'defaultfilescope=Shared',
+  ]) {
+    assert.match(properties, new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`, 'm'));
+  }
+
+  const validated = runCli(['validate', dir]);
+  assert.equal(validated.status, 0, validated.stderr + validated.stdout);
+});
+
+test('validate rejects a screen Theme that disagrees with project.properties theme', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  const propertiesPath = path.join(dir, 'youngandroidproject', 'project.properties');
+  fs.appendFileSync(propertiesPath, 'theme=Classic\n', 'utf8');
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1(Theme: "AppTheme") {
+  Label(Name: "L", Text: "hello")
+}
+`
+  );
+  const compiled = runCli(['compile', dir, '--strict']);
+  assert.equal(compiled.status, 0, compiled.stderr + compiled.stdout);
+  fs.writeFileSync(
+    propertiesPath,
+    fs.readFileSync(propertiesPath, 'utf8').replace(/^theme=AppTheme$/m, 'theme=Classic'),
+    'utf8'
+  );
+
+  const validated = runCli(['validate', dir]);
+  assert.notEqual(validated.status, 0);
+  assert.match(
+    validated.stderr + validated.stdout,
+    /screen Theme "AppTheme" does not match project\.properties theme "Classic"/
+  );
+});
+
+test('validate rejects app-level color and sizing mismatches on the main screen', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  const propertiesPath = path.join(dir, 'youngandroidproject', 'project.properties');
+  fs.appendFileSync(propertiesPath, 'theme=Classic\n', 'utf8');
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1(
+  Theme: "AppTheme",
+  Sizing: "Fixed",
+  PrimaryColor: "#FF123456"
+) {
+  Label(Name: "L", Text: "hello")
+}
+`
+  );
+  const compiled = runCli(['compile', dir, '--strict']);
+  assert.equal(compiled.status, 0, compiled.stderr + compiled.stdout);
+  const mismatched = fs
+    .readFileSync(propertiesPath, 'utf8')
+    .replace(/^color\.primary=.*$/m, 'color.primary=#000000')
+    .replace(/^sizing=.*$/m, 'sizing=Responsive');
+  fs.writeFileSync(propertiesPath, mismatched, 'utf8');
+
+  const validated = runCli(['validate', dir]);
+  assert.notEqual(validated.status, 0);
+  const output = validated.stderr + validated.stdout;
+  assert.match(output, /screen Sizing "Fixed" does not match project\.properties sizing "Responsive"/);
+  assert.match(
+    output,
+    /screen PrimaryColor "&HFF123456" does not match project\.properties color\.primary "#000000"/
+  );
+});
+
+test('compile rejects conflicting Theme values across screens', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1(Theme: "AppTheme") {
+  Label(Name: "L", Text: "one")
+}
+`
+  );
+  writeFile(
+    screenDir,
+    'Screen2.ai2',
+    `
+screen Screen2(Theme: "Classic") {
+  Label(Name: "L2", Text: "two")
+}
+`
+  );
+
+  const result = runCli(['compile', dir]);
+  assert.notEqual(result.status, 0);
+  assert.match(result.stderr + result.stdout, /Conflicting screen Theme values/);
+});
+
 test('hydrates external component descriptors for $Version, events, and methods', (t) => {
   const { dir, screenDir } = makeProject(t);
   const extDir = path.join(dir, 'assets', 'external_comps', 'com.example.synth');
@@ -440,6 +704,49 @@ test('examples/modular-counter compiles and validates cleanly', (t) => {
   assert.equal(generated.status, 0, generated.stderr + generated.stdout);
 });
 
+test('direct .ai2 targets work for validate, lint, tree, and describe without mutating the project', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  const ai2 = writeFile(
+    screenDir,
+    'Screen1.ai2',
+    'screen Screen1(Title: "Direct .ai2") { Label(Name: "L", Text: "Hello") }\nwhen Screen1.Initialize { L.Text = "Ready" }\n'
+  );
+  const scmPath = path.join(screenDir, 'Screen1.scm');
+  const bkyPath = path.join(screenDir, 'Screen1.bky');
+  const propertiesPath = path.join(dir, 'youngandroidproject', 'project.properties');
+  const propertiesBefore = fs.readFileSync(propertiesPath, 'utf8');
+
+  const validated = runCli(['validate', ai2, '--strict']);
+  assert.equal(validated.status, 0, validated.stderr + validated.stdout);
+  assert.match(validated.stdout, /Validation OK: .*Screen1\.ai2/);
+
+  const linted = runCli(['lint', ai2, '--strict']);
+  assert.equal(linted.status, 0, linted.stderr + linted.stdout);
+  assert.match(linted.stdout, /Lint OK: .*Screen1\.ai2/);
+
+  const tree = runCli(['tree', ai2, '--summary']);
+  assert.equal(tree.status, 0, tree.stderr + tree.stdout);
+  assert.match(tree.stdout, /^Screen1:/m);
+
+  const described = runCli(['describe', ai2]);
+  assert.equal(described.status, 0, described.stderr + described.stdout);
+  assert.match(described.stdout, /Available components \(\d+\):/);
+  const button = runCli(['describe', 'Button', '--root', ai2, '--dsl']);
+  assert.equal(button.status, 0, button.stderr + button.stdout);
+  assert.match(button.stdout, /^Button\s+\$Version \d+$/m);
+
+  assert.equal(fs.existsSync(scmPath), false, 'read-only commands must not write .scm');
+  assert.equal(fs.existsSync(bkyPath), false, 'read-only commands must not write .bky');
+  assert.equal(fs.readFileSync(propertiesPath, 'utf8'), propertiesBefore);
+  assert.deepEqual(fs.readdirSync(screenDir), ['Screen1.ai2']);
+
+  const broken = writeFile(screenDir, 'Broken.ai2', 'screen Broken( {\n');
+  const failed = runCli(['validate', broken]);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /Broken\.ai2/);
+  assert.equal(fs.existsSync(path.join(screenDir, 'Broken.scm')), false);
+});
+
 test('converts colors and literals correctly between .scm and .bky', (t) => {
   const { dir, screenDir } = makeProject(t);
   writeFile(
@@ -508,6 +815,105 @@ when B.Click {
   assert.equal(linted.status, 0, linted.stderr + linted.stdout);
   const generated = runCli(['generate-yail', dir]);
   assert.equal(generated.status, 0, generated.stderr + generated.stdout);
+});
+
+test('coerces quoted color, boolean, and numeric values in logic property assignments', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "L", Text: "Hello")
+}
+when Screen1.Initialize {
+  L.TextColor = "#FF38BDF8"
+  L.TextColor = "rgb(56, 189, 248)"
+  L.Visible = "true"
+  L.FontSize = "18"
+  any Label(L).TextColor = "#FFFF0000"
+}
+`
+  );
+
+  const result = runCli(['compile', dir, '--strict']);
+  assert.equal(result.status, 0, result.stderr + result.stdout);
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  const signedAccent = String(parseInt('FF38BDF8', 16) - 0x100000000);
+  assert.ok(bky.includes(`<field name="NUM">${signedAccent}</field>`));
+  assert.ok(bky.includes('<field name="BOOL">TRUE</field>'));
+  assert.ok(bky.includes('<field name="NUM">18</field>'));
+  assert.ok(bky.includes('<block type="color_red"'));
+  assert.equal(bky.includes('<field name="TEXT">#FF38BDF8</field>'), false);
+  assert.equal(bky.includes('<field name="TEXT">rgb(56, 189, 248)</field>'), false);
+
+  const validated = runCli(['validate', dir]);
+  assert.equal(validated.status, 0, validated.stderr + validated.stdout);
+  const generated = runCli(['generate-yail', dir]);
+  assert.equal(generated.status, 0, generated.stderr + generated.stdout);
+});
+
+test('rejects invalid quoted property values in logic assignments', async (t) => {
+  const cases = [
+    {
+      label: 'invalid color string',
+      body: 'L.TextColor = "not-a-color"',
+      pattern: /Property "TextColor" expects a color value/,
+    },
+    {
+      label: 'invalid boolean string',
+      body: 'L.Visible = "maybe"',
+      pattern: /Property "Visible" expects a boolean value/,
+    },
+    {
+      label: 'invalid numeric string',
+      body: 'L.FontSize = "wide"',
+      pattern: /Property "FontSize" expects a numeric value/,
+    },
+    {
+      label: 'invalid logic width',
+      body: 'L.Width = -50',
+      pattern: /invalid Width -50/,
+    },
+    {
+      label: 'invalid logic height zero',
+      body: 'L.Height = 0',
+      pattern: /invalid Height 0/,
+    },
+    {
+      label: 'invalid logic fractional width',
+      body: 'L.Width = 1.5',
+      pattern: /Width must be an integer/,
+    },
+    {
+      label: 'quoted logic width keyword',
+      body: 'L.Width = "fill"',
+      pattern: /Property "Width" expects a numeric value/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "L", Text: "Hello")
+}
+when Screen1.Initialize {
+  ${item.body}
+}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
 });
 
 test('reports 1-based index, scoping, call-context, and duplicate-property errors', async (t) => {
@@ -1021,6 +1427,36 @@ screen Screen1(Title: "Props", BackgroundColor: -65536) {
       label: 'negative non-negative property',
       dsl: 'screen Screen1() { Label(Name: "L", FontSize: -1) }',
       pattern: /Property "FontSize" on Label: expected a non-negative number/,
+    },
+    {
+      label: 'invalid width below percentage range',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: -999) }',
+      pattern: /Property "Width" on Label: invalid Width -999/,
+    },
+    {
+      label: 'invalid width zero',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: 0) }',
+      pattern: /Property "Width" on Label: invalid Width 0/,
+    },
+    {
+      label: 'invalid width percentage over 100',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: -1101) }',
+      pattern: /Property "Width" on Label: invalid Width -1101/,
+    },
+    {
+      label: 'invalid width negative gap',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: -3) }',
+      pattern: /Property "Width" on Label: invalid Width -3/,
+    },
+    {
+      label: 'fractional width',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: 1.5) }',
+      pattern: /Property "Width" on Label: Width must be an integer/,
+    },
+    {
+      label: 'quoted width keyword',
+      dsl: 'screen Screen1() { Label(Name: "L", Width: "fill") }',
+      pattern: /Property "Width" on Label: expected a number/,
     },
     {
       label: 'write-only block-only property',

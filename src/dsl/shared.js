@@ -15,6 +15,8 @@ const DSL_KEYWORDS = new Set([
   'import',
   'screen',
   'var',
+  'local',
+  'let',
   'to',
   'when',
   'raw_xml',
@@ -211,6 +213,31 @@ function argbHexToScm(hex) {
   return `&H${String(hex).toUpperCase()}`;
 }
 
+// App Inventor encodes component Width/Height as an integer:
+//   > 0                fixed size in responsive units
+//   -1                 automatic / wrap content
+//   -2                 fill parent
+//   -1000 - P          P% of the screen dimension (P = 0..100)
+function dimensionValueError(propName, numeric) {
+  if (!Number.isInteger(numeric)) {
+    return (
+      `${propName} must be an integer (got ${numeric}); use a positive integer, ` +
+      '-1 (wrap content), -2 (fill parent), or -1000 - P (percentage)'
+    );
+  }
+  if (numeric >= 1 || numeric === -1 || numeric === -2) {
+    return null;
+  }
+  if (numeric >= -1100 && numeric <= -1000) {
+    return null;
+  }
+  return (
+    `invalid ${propName} ${numeric}: use a positive integer for a fixed size, ` +
+    '-1 for automatic/wrap content, -2 for fill parent, or -1000 - P for P% ' +
+    '(P = 0..100, e.g. -1092 for 92%)'
+  );
+}
+
 module.exports = {
   BLOCKLY_NS,
   IDENT_RE,
@@ -232,4 +259,5 @@ module.exports = {
   parseColorString,
   argbHexToSignedInt,
   argbHexToScm,
+  dimensionValueError,
 };

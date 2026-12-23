@@ -172,8 +172,9 @@ function formatComponentList(externalComponents = []) {
   return lines.join('\n');
 }
 
-function formatComponentDescriptor(component) {
+function formatComponentDescriptor(component, options = {}) {
   const lines = [];
+  const instance = instanceName(component);
   lines.push(`${component.name}  $Version ${component.version}`);
   if (component.type) {
     lines.push(`  runtime type: ${component.type}`);
@@ -187,6 +188,71 @@ function formatComponentDescriptor(component) {
   const description = normalizeText(component.helpString);
   if (description) {
     lines.push(`  description: ${description}`);
+  }
+
+  if (options.dsl) {
+    lines.push('  .ai2 properties:');
+    const dslProperties = component.properties || [];
+    if (dslProperties.length === 0) {
+      lines.push('    (none)');
+    } else {
+      for (const property of dslProperties) {
+        lines.push(
+          `    ${property.name}: ${property.editorType || 'string'}  default=${JSON.stringify(
+            property.defaultValue == null ? '' : String(property.defaultValue)
+          )}`
+        );
+      }
+    }
+
+    lines.push('  .ai2 block properties:');
+    const dslBlockProperties = component.blockProperties || [];
+    if (dslBlockProperties.length === 0) {
+      lines.push('    (none)');
+    } else {
+      for (const property of dslBlockProperties) {
+        const parts = [
+          `    ${instance}.${property.name}`,
+          `rw=${property.rw || 'read-write'}`,
+          `type=${property.type || 'any'}`,
+        ];
+        if (property.deprecated === 'true') {
+          parts.push('deprecated=true');
+        }
+        lines.push(parts.join('  '));
+      }
+    }
+
+    lines.push('  .ai2 events:');
+    const dslEvents = component.events || [];
+    if (dslEvents.length === 0) {
+      lines.push('    (none)');
+    } else {
+      for (const event of dslEvents) {
+        const deprecated = event.deprecated === 'true' ? ' [deprecated]' : '';
+        lines.push(
+          `    when ${instance}.${event.name}(${formatParams(event.params)}) { ... }${deprecated}`
+        );
+      }
+    }
+
+    lines.push('  .ai2 methods:');
+    const dslMethods = component.methods || [];
+    if (dslMethods.length === 0) {
+      lines.push('    (none)');
+    } else {
+      for (const method of dslMethods) {
+        const returns = method.returnType ? ` -> ${method.returnType}` : '';
+        const deprecated = method.deprecated === 'true' ? ' [deprecated]' : '';
+        lines.push(
+          `    call ${instance}.${method.name}(${formatParams(method.params)})${returns}${deprecated}`
+        );
+      }
+    }
+
+    lines.push('  .ai2 component reference:');
+    lines.push(`    ${instance}`);
+    return lines.join('\n');
   }
 
   lines.push('  .scm properties:');
@@ -247,6 +313,10 @@ function formatComponentDescriptor(component) {
       const deprecated = method.deprecated === 'true' ? ' [deprecated]' : '';
       lines.push(`    ${method.name}(${formatParams(method.params)})${returns}${deprecated}${suffix}`);
     }
+  }
+
+  if (options.noSnippets) {
+    return lines.join('\n');
   }
 
   lines.push('  .bky mutation snippets:');

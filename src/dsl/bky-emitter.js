@@ -8,17 +8,24 @@ const {
   NAMED_COLOR_BLOCKS,
   normalizeColorHex,
   argbHexToSignedInt,
+  parseColorString,
+  dimensionValueError,
   fail,
   findInvalidXmlChar,
   formatXmlCodePoint,
   locLabel,
+  DSL_KEYWORDS,
 } = require('./shared');
 const {
   createBuiltins,
   DICT_VALUE_METHODS,
   DICT_STATEMENT_METHODS,
   STATEMENT_ONLY_BUILTINS,
+  BUILTIN_NAMES,
 } = require('./builtins');
+const { isColorProperty } = require('./registry');
+
+const RESERVED_LOCAL_NAMES = new Set([...DSL_KEYWORDS, ...BUILTIN_NAMES]);
 
 function escapeXml(value) {
   const text = String(value == null ? '' : value);
@@ -342,6 +349,36 @@ function emitBlocks(merged, uiInfo, registry, context) {
     fail(nodeLabel(node), node && node.line, node && node.col, message);
   }
 
+  function validateLocalName(name, node) {
+    if (RESERVED_LOCAL_NAMES.has(name)) {
+      err(
+        node,
+        `Local variable name "${name}" is reserved (it conflicts with a builtin function or DSL keyword)`
+      );
+    }
+  }
+
+  function validateLocalDeclarations(stmts, scopes) {
+    const seen = new Map();
+    const ownerFrame = scopes.length > 0 ? scopes[scopes.length - 1] : null;
+    for (const stmt of stmts || []) {
+      if (!stmt || stmt.kind !== 'local') {
+        continue;
+      }
+      validateLocalName(stmt.name, stmt);
+      if (seen.has(stmt.name)) {
+        err(stmt, `Duplicate local variable "${stmt.name}" in the same scope`);
+      }
+      seen.set(stmt.name, stmt);
+      if (ownerFrame && ownerFrame.has(stmt.name)) {
+        err(
+          stmt,
+          `Local variable "${stmt.name}" conflicts with a parameter or loop variable in the same scope`
+        );
+      }
+    }
+  }
+
   function scopeEntry(ref, type = 'any') {
     return { ref, type };
   }
@@ -454,6 +491,32 @@ function emitBlocks(merged, uiInfo, registry, context) {
     });
   }
 
+  function localDeclarationMutation(name) {
+    return mutationNode({}, [{ tag: 'localname', attrs: { name } }]);
+  }
+
+  function makeLocalStatementBlock(name, initBlock, stackBlocks) {
+    return blockNode('local_declaration_statement', {
+      id: nextId('local_declaration_statement'),
+      mutation: localDeclarationMutation(name),
+      fields: [{ name: 'VAR0', value: name }],
+      values: [{ name: 'DECL0', block: initBlock }],
+      statements: [{ name: 'STACK', blocks: stackBlocks }],
+    });
+  }
+
+  function makeLocalExpressionBlock(name, initBlock, returnBlock) {
+    return blockNode('local_declaration_expression', {
+      id: nextId('local_declaration_expression'),
+      mutation: localDeclarationMutation(name),
+      fields: [{ name: 'VAR0', value: name }],
+      values: [
+        { name: 'DECL0', block: initBlock },
+        { name: 'RETURN', block: returnBlock },
+      ],
+    });
+  }
+
   function numberBlock(value) {
     return blockNode('math_number', {
       id: nextId('math_number'),
@@ -529,6 +592,83 @@ function emitBlocks(merged, uiInfo, registry, context) {
       id: nextId('color_make_color'),
       values: [{ name: 'COLORLIST', block: list }],
     });
+  }
+
+  function propertyBlockType(descriptor, property) {
+    const prop = (descriptor.blockProperties || []).find(
+      (item) => item && item.name === property
+    );
+    return prop && prop.type;
+  }
+
+  function emitPropertyValue(descriptor, property, valueNode, scopes, node) {
+    const colorProperty = isColorProperty(descriptor, property);
+    if (colorProperty && valueNode.kind === 'literal' && valueNode.lit === 'string') {
+      const hex = parseColorString(valueNode.value);
+      if (!hex) {
+        err(
+          valueNode || node,
+          `Property "${property}" expects a color value (use #RRGGBB, #AARRGGBB, &HAARRGGBB, rgb(...), or a numeric ARGB value)`
+        );
+      }
+      return makeColorExprBlock({
+        kind: 'color',
+        hex,
+        line: valueNode.line,
+        col: valueNode.col,
+      });
+    }
+    if (colorProperty && inferType(valueNode, scopes) === 'text') {
+      err(
+        valueNode || node,
+        `Property "${property}" expects a color value, not text`
+      );
+    }
+    const blockType = propertyBlockType(descriptor, property);
+    if (blockType === 'boolean' && valueNode.kind === 'literal' && valueNode.lit === 'string') {
+      const normalized = String(valueNode.value).trim().toLowerCase();
+      if (normalized === 'true' || normalized === 'false') {
+        return blockNode('logic_boolean', {
+          id: nextId('logic_boolean'),
+          fields: [{ name: 'BOOL', value: normalized === 'true' ? 'TRUE' : 'FALSE' }],
+        });
+      }
+      err(valueNode || node, `Property "${property}" expects a boolean value (true or false)`);
+    }
+    if (
+      blockType === 'number' &&
+      !colorProperty &&
+      valueNode.kind === 'literal' &&
+      valueNode.lit === 'string'
+    ) {
+      const raw = String(valueNode.value).trim();
+      if (/^[+-]?(?:\d+\.?\d*|\.\d+)(?:[eE][+-]?\d+)?$/.test(raw)) {
+        if (property === 'Width' || property === 'Height') {
+          const dimensionError = dimensionValueError(property, Number(raw));
+          if (dimensionError) {
+            err(valueNode || node, dimensionError);
+          }
+        }
+        return blockNode('math_number', {
+          id: nextId('math_number'),
+          fields: [{ name: 'NUM', value: raw }],
+        });
+      }
+      err(valueNode || node, `Property "${property}" expects a numeric value`);
+    }
+    if (
+      !colorProperty &&
+      (property === 'Width' || property === 'Height')
+    ) {
+      const numeric = literalNumberValue(valueNode);
+      if (numeric !== null) {
+        const dimensionError = dimensionValueError(property, numeric);
+        if (dimensionError) {
+          err(valueNode || node, dimensionError);
+        }
+      }
+    }
+    return emitExpr(valueNode, scopes);
   }
 
   function makeComponentSet(info, property, valueNode) {
@@ -874,6 +1014,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
         }
         return 'any';
       }
+      case 'let': {
+        const initType = inferType(node.init, scopes, seen);
+        const frame = new Map([[node.name, scopeEntry(node.name, initType)]]);
+        return inferType(node.body, scopes.concat([frame]), seen);
+      }
       case 'call':
       case 'memberCall':
         return inferCallReturnType(node, scopes, seen);
@@ -969,6 +1114,13 @@ function emitBlocks(merged, uiInfo, registry, context) {
         walkExprForCalls(node.left, scopes, onCall);
         walkExprForCalls(node.right, scopes, onCall);
         return;
+      case 'let': {
+        walkExprForCalls(node.init, scopes, onCall);
+        const initType = inferType(node.init, scopes, new Set());
+        const frame = new Map([[node.name, scopeEntry(node.name, initType)]]);
+        walkExprForCalls(node.body, scopes.concat([frame]), onCall);
+        return;
+      }
       case 'join':
         for (const arg of node.args || []) walkExprForCalls(arg, scopes, onCall);
         return;
@@ -998,6 +1150,20 @@ function emitBlocks(merged, uiInfo, registry, context) {
     }
   }
 
+  function walkStmtListForCalls(stmts, scopes, onCall) {
+    for (let i = 0; i < (stmts || []).length; i++) {
+      const stmt = stmts[i];
+      if (stmt && stmt.kind === 'local') {
+        walkExprForCalls(stmt.expr, scopes, onCall);
+        const type = inferType(stmt.expr, scopes, new Set());
+        const frame = new Map([[stmt.name, scopeEntry(stmt.name, type)]]);
+        walkStmtListForCalls(stmts.slice(i + 1), scopes.concat([frame]), onCall);
+        return;
+      }
+      walkStmtForCalls(stmt, scopes, onCall);
+    }
+  }
+
   function walkStmtForCalls(stmt, scopes, onCall) {
     if (!stmt || typeof stmt !== 'object') return;
     switch (stmt.kind) {
@@ -1014,9 +1180,9 @@ function emitBlocks(merged, uiInfo, registry, context) {
       case 'if':
         for (const branch of stmt.branches || []) {
           walkExprForCalls(branch.cond, scopes, onCall);
-          for (const child of branch.body || []) walkStmtForCalls(child, scopes, onCall);
+          walkStmtListForCalls(branch.body, scopes, onCall);
         }
-        for (const child of stmt.elseBody || []) walkStmtForCalls(child, scopes, onCall);
+        walkStmtListForCalls(stmt.elseBody, scopes, onCall);
         return;
       case 'forrange': {
         walkExprForCalls(stmt.start, scopes, onCall);
@@ -1024,14 +1190,14 @@ function emitBlocks(merged, uiInfo, registry, context) {
         if (stmt.step) walkExprForCalls(stmt.step, scopes, onCall);
         const inner = new Map([[stmt.item, scopeEntry(stmt.item, 'number')]]);
         const innerScopes = scopes.concat([inner]);
-        for (const child of stmt.body || []) walkStmtForCalls(child, innerScopes, onCall);
+        walkStmtListForCalls(stmt.body, innerScopes, onCall);
         return;
       }
       case 'foreach': {
         walkExprForCalls(stmt.list, scopes, onCall);
         const inner = new Map([[stmt.item, scopeEntry(stmt.item, 'any')]]);
         const innerScopes = scopes.concat([inner]);
-        for (const child of stmt.body || []) walkStmtForCalls(child, innerScopes, onCall);
+        walkStmtListForCalls(stmt.body, innerScopes, onCall);
         return;
       }
       case 'fordict': {
@@ -1041,12 +1207,15 @@ function emitBlocks(merged, uiInfo, registry, context) {
           [stmt.value, scopeEntry(stmt.value, 'any')],
         ]);
         const innerScopes = scopes.concat([inner]);
-        for (const child of stmt.body || []) walkStmtForCalls(child, innerScopes, onCall);
+        walkStmtListForCalls(stmt.body, innerScopes, onCall);
         return;
       }
       case 'while':
         walkExprForCalls(stmt.cond, scopes, onCall);
-        for (const child of stmt.body || []) walkStmtForCalls(child, scopes, onCall);
+        walkStmtListForCalls(stmt.body, scopes, onCall);
+        return;
+      case 'local':
+        walkExprForCalls(stmt.expr, scopes, onCall);
         return;
       default:
         return;
@@ -1079,15 +1248,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
           if (decl.arrowExpr) {
             walkExprForCalls(decl.arrowExpr, [scope], recordCall);
           } else {
-            for (const stmt of decl.body || []) {
-              walkStmtForCalls(stmt, [scope], recordCall);
-            }
+            walkStmtListForCalls(decl.body, [scope], recordCall);
           }
         } else if (decl.kind === 'event') {
           const scope = makeEventScope(decl);
-          for (const stmt of decl.body || []) {
-            walkStmtForCalls(stmt, [scope], recordCall);
-          }
+          walkStmtListForCalls(decl.body, [scope], recordCall);
         }
       }
       const next = new Map();
@@ -1406,6 +1571,14 @@ function emitBlocks(merged, uiInfo, registry, context) {
         );
         break;
       }
+      case 'let': {
+        validateLocalName(node.name, node);
+        const initBlock = emitExpr(node.init, scopes);
+        const type = inferType(node.init, scopes);
+        const frame = new Map([[node.name, scopeEntry(node.name, type)]]);
+        const returnBlock = emitExpr(node.body, scopes.concat([frame]));
+        return makeLocalExpressionBlock(node.name, initBlock, returnBlock);
+      }
       case 'prop': {
         if (node.genericType) {
           const info = makeGenericTypeInfo(node.genericType, node);
@@ -1664,13 +1837,17 @@ function emitBlocks(merged, uiInfo, registry, context) {
               info.descriptor,
               target.property,
               compBlock,
-              emitExpr(stmt.value, scopes),
+              emitPropertyValue(info.descriptor, target.property, stmt.value, scopes, target),
               target
             );
           }
           const info = findComponent(target.component, target);
           findBlockProperty(info, target.property, 'set', target);
-          return makeComponentSet(info, target.property, emitExpr(stmt.value, scopes));
+          return makeComponentSet(
+            info,
+            target.property,
+            emitPropertyValue(info.descriptor, target.property, stmt.value, scopes, target)
+          );
         }
         err(target, 'Invalid assignment target');
         break;
@@ -1700,13 +1877,13 @@ function emitBlocks(merged, uiInfo, registry, context) {
           values.push({ name: `IF${index}`, block: emitExpr(branch.cond, scopes) });
           statements.push({
             name: `DO${index}`,
-            blocks: emitStatementList(branch.body, scopes, loopDepth),
+            blocks: emitStatementList(branch.body, scopes.concat([new Map()]), loopDepth),
           });
         });
         if (stmt.elseBody) {
           statements.push({
             name: 'ELSE',
-            blocks: emitStatementList(stmt.elseBody, scopes, loopDepth),
+            blocks: emitStatementList(stmt.elseBody, scopes.concat([new Map()]), loopDepth),
           });
         }
         return blockNode('controls_if', {
@@ -1779,7 +1956,10 @@ function emitBlocks(merged, uiInfo, registry, context) {
           id: nextId('controls_while'),
           values: [{ name: 'TEST', block: emitExpr(stmt.cond, scopes) }],
           statements: [
-            { name: 'DO', blocks: emitStatementList(stmt.body, scopes, loopDepth + 1) },
+            {
+              name: 'DO',
+              blocks: emitStatementList(stmt.body, scopes.concat([new Map()]), loopDepth + 1),
+            },
           ],
         });
       }
@@ -1799,7 +1979,24 @@ function emitBlocks(merged, uiInfo, registry, context) {
   }
 
   function emitStatementList(stmts, scopes, loopDepth = 0) {
-    const blocks = stmts.map((stmt) => emitStatement(stmt, scopes, loopDepth));
+    validateLocalDeclarations(stmts, scopes);
+    const blocks = [];
+    for (let i = 0; i < stmts.length; i++) {
+      const stmt = stmts[i];
+      if (stmt.kind === 'local') {
+        const initBlock = emitExpr(stmt.expr, scopes);
+        const type = inferType(stmt.expr, scopes);
+        const frame = new Map([[stmt.name, scopeEntry(stmt.name, type)]]);
+        const stackBlocks = emitStatementList(
+          stmts.slice(i + 1),
+          scopes.concat([frame]),
+          loopDepth
+        );
+        blocks.push(makeLocalStatementBlock(stmt.name, initBlock, stackBlocks));
+        break;
+      }
+      blocks.push(emitStatement(stmt, scopes, loopDepth));
+    }
     const terminalTypes = new Set([
       'controls_openAnotherScreen',
       'controls_openAnotherScreenWithStartValue',
@@ -1819,6 +2016,42 @@ function emitBlocks(merged, uiInfo, registry, context) {
       }
     }
     return blocks;
+  }
+
+  function emitReturningBody(stmts, scopes, returnExpr) {
+    validateLocalDeclarations(stmts, scopes);
+    const firstLocal = stmts.findIndex((stmt) => stmt.kind === 'local');
+    if (firstLocal === -1) {
+      const bodyBlocks = stmts.length > 0 ? emitStatementList(stmts, scopes, 0) : [];
+      if (bodyBlocks.length === 0) {
+        return emitExpr(returnExpr, scopes);
+      }
+      return blockNode('controls_do_then_return', {
+        id: nextId('controls_do_then_return'),
+        values: [{ name: 'VALUE', block: emitExpr(returnExpr, scopes) }],
+        statements: [{ name: 'STM', blocks: bodyBlocks }],
+      });
+    }
+    const before = stmts.slice(0, firstLocal);
+    const beforeBlocks = before.length > 0 ? emitStatementList(before, scopes, 0) : [];
+    const local = stmts[firstLocal];
+    const initBlock = emitExpr(local.expr, scopes);
+    const type = inferType(local.expr, scopes);
+    const frame = new Map([[local.name, scopeEntry(local.name, type)]]);
+    const inner = emitReturningBody(
+      stmts.slice(firstLocal + 1),
+      scopes.concat([frame]),
+      returnExpr
+    );
+    const localBlock = makeLocalExpressionBlock(local.name, initBlock, inner);
+    if (beforeBlocks.length === 0) {
+      return localBlock;
+    }
+    return blockNode('controls_do_then_return', {
+      id: nextId('controls_do_then_return'),
+      values: [{ name: 'VALUE', block: localBlock }],
+      statements: [{ name: 'STM', blocks: beforeBlocks }],
+    });
   }
 
   function emitProcBlock(proc) {
@@ -1841,17 +2074,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
     const statements = [];
     const values = [];
     if (meta.isReturn) {
-      let returnBlock = emitExpr(meta.returnExpr, [scope]);
-      const bodyBlocks = emitStatementList(meta.body || [], [scope]);
-      if (bodyBlocks.length > 0) {
-        // procedures_defreturn has no STACK input; body statements must run
-        // through controls_do_then_return before the final return expression.
-        returnBlock = blockNode('controls_do_then_return', {
-          id: nextId('controls_do_then_return'),
-          values: [{ name: 'VALUE', block: returnBlock }],
-          statements: [{ name: 'STM', blocks: bodyBlocks }],
-        });
-      }
+      const returnBlock = emitReturningBody(meta.body || [], [scope], meta.returnExpr);
       values.push({ name: 'RETURN', block: returnBlock });
     } else {
       const stackBlocks = emitStatementList(meta.body || [], [scope]);

@@ -1,6 +1,7 @@
 'use strict';
 
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 const { parseScm } = require('./scm');
 const { generateYail } = require('./generate');
@@ -8,6 +9,7 @@ const { lintScreen, formatIssue } = require('./lint');
 const { readJavaProperties } = require('./properties');
 const { VENDOR_DIR } = require('./upstream');
 const { loadExternalComponents } = require('./extensions');
+const { projectConfigErrors } = require('./project-config');
 
 const QUALIFIED_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const URL_RE = /^[A-Za-z][A-Za-z0-9+.-]*:\/\//;
@@ -340,6 +342,7 @@ async function validateProject(options = {}) {
   let scope;
   let propertiesPath = null;
   let targetScmPath = null;
+  let dslScreen = null;
   if (targetStat.isDirectory()) {
     scope = 'project';
     propertiesPath = findPropertiesInDir(target);
@@ -350,8 +353,15 @@ async function validateProject(options = {}) {
     scope = 'screen';
     targetScmPath = target;
     propertiesPath = findPropertiesUpward(path.dirname(target));
+  } else if (targetStat.isFile() && /\.ai2$/i.test(target)) {
+    const { compileTargetInMemory } = require('./dsl');
+    const compiled = compileTargetInMemory(target);
+    dslScreen = compiled.screens[0];
+    scope = 'screen';
+    targetScmPath = dslScreen.scmPath;
+    propertiesPath = findPropertiesUpward(path.dirname(target));
   } else {
-    throw new Error(`Expected a project directory or .scm file: ${targetArg}`);
+    throw new Error(`Expected a project directory, .scm, or .ai2 file: ${targetArg}`);
   }
 
   const errors = [];
@@ -416,6 +426,7 @@ async function validateProject(options = {}) {
       scmPath: targetScmPath,
       rel: displayPath(projectRoot, targetScmPath),
       name: path.basename(targetScmPath, path.extname(targetScmPath)),
+      dsl: dslScreen,
     });
     allScmRelatives.add(displayPath(projectRoot, targetScmPath));
   }
@@ -427,28 +438,32 @@ async function validateProject(options = {}) {
   for (const entry of screenEntries) {
     const bkyPath = entry.scmPath.replace(/\.scm$/i, '.bky');
     const bkyRel = displayPath(projectRoot, bkyPath);
-    let bkyStat = null;
-    try {
-      bkyStat = fs.lstatSync(bkyPath);
-    } catch (_) {
-      // Handled below.
-    }
-    if (!bkyStat) {
-      errors.push(`${entry.rel}: matching blocks file not found (${bkyRel})`);
-      continue;
-    }
-    if (bkyStat.isSymbolicLink()) {
-      errors.push(`${bkyRel}: symlinks are not allowed`);
-      continue;
-    }
-    if (!bkyStat.isFile()) {
-      errors.push(`${bkyRel}: blocks path is not a regular file`);
-      continue;
+    if (!entry.dsl) {
+      let bkyStat = null;
+      try {
+        bkyStat = fs.lstatSync(bkyPath);
+      } catch (_) {
+        // Handled below.
+      }
+      if (!bkyStat) {
+        errors.push(`${entry.rel}: matching blocks file not found (${bkyRel})`);
+        continue;
+      }
+      if (bkyStat.isSymbolicLink()) {
+        errors.push(`${bkyRel}: symlinks are not allowed`);
+        continue;
+      }
+      if (!bkyStat.isFile()) {
+        errors.push(`${bkyRel}: blocks path is not a regular file`);
+        continue;
+      }
     }
 
     let parsed;
     try {
-      parsed = parseScm(fs.readFileSync(entry.scmPath, 'utf8'));
+      parsed = parseScm(
+        entry.dsl ? entry.dsl.scm : fs.readFileSync(entry.scmPath, 'utf8')
+      );
     } catch (err) {
       errors.push(`${entry.rel}: ${err.message}`);
       continue;
@@ -470,13 +485,28 @@ async function validateProject(options = {}) {
         `${entry.rel}: form name "${parsed.formName}" does not match filename screen name "${entry.name}"`
       );
     }
+    if (propsInfo) {
+      errors.push(
+        ...projectConfigErrors({
+          formProperties: formProps,
+          properties: propsInfo.properties,
+          screenLabel: entry.rel,
+          propertiesLabel: displayPath(projectRoot, propsInfo.propertiesPath),
+          mainScreen: propsInfo.mainScreenName === entry.name,
+        })
+      );
+    }
 
     let bkyXml;
-    try {
-      bkyXml = fs.readFileSync(bkyPath, 'utf8');
-    } catch (err) {
-      errors.push(`${bkyRel}: cannot read blocks file (${err.message})`);
-      continue;
+    if (entry.dsl) {
+      bkyXml = entry.dsl.bky;
+    } else {
+      try {
+        bkyXml = fs.readFileSync(bkyPath, 'utf8');
+      } catch (err) {
+        errors.push(`${bkyRel}: cannot read blocks file (${err.message})`);
+        continue;
+      }
     }
     try {
       const issues = lintScreen({
@@ -509,10 +539,21 @@ async function validateProject(options = {}) {
       continue;
     }
 
+    let tempDir = null;
+    let generated;
     try {
-      const generated = await generateYail({
-        scmPath: entry.scmPath,
-        bkyPath,
+      let yailScmPath = entry.scmPath;
+      let yailBkyPath = bkyPath;
+      if (entry.dsl) {
+        tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai2cli-validate-'));
+        yailScmPath = path.join(tempDir, `${entry.name}.scm`);
+        yailBkyPath = path.join(tempDir, `${entry.name}.bky`);
+        fs.writeFileSync(yailScmPath, entry.dsl.scm, 'utf8');
+        fs.writeFileSync(yailBkyPath, entry.dsl.bky, 'utf8');
+      }
+      generated = await generateYail({
+        scmPath: yailScmPath,
+        bkyPath: yailBkyPath,
         packageName,
         forRepl: false,
         runtime,
@@ -520,25 +561,31 @@ async function validateProject(options = {}) {
         projectRoot,
         externalComponents: extensionsInfo.components,
       });
-      screens.push({
-        name: entry.name,
-        scmPath: entry.scmPath,
-        bkyPath,
-        relScm: entry.rel,
-        relBky: bkyRel,
-        formName: parsed.formName,
-        packageName,
-        components: parsed.components,
-        blockCount: generated.blockCount,
-        topLevelBlockCount: generated.topLevelBlockCount,
-        hasEvents: generated.hasEvents,
-        runtime: generated.runtime,
-        fallbackReason: generated.fallbackReason,
-        yail: generated.code,
-      });
     } catch (err) {
-      errors.push(`${entry.rel}: YAIL dry-run failed: ${err.message}`);
+      const message = err && err.message ? err.message : String(err);
+      errors.push(`${entry.rel}: YAIL dry-run failed: ${message}`);
+      continue;
+    } finally {
+      if (tempDir) {
+        fs.rmSync(tempDir, { recursive: true, force: true });
+      }
     }
+    screens.push({
+      name: entry.name,
+      scmPath: entry.scmPath,
+      bkyPath,
+      relScm: entry.rel,
+      relBky: bkyRel,
+      formName: parsed.formName,
+      packageName,
+      components: parsed.components,
+      blockCount: generated.blockCount,
+      topLevelBlockCount: generated.topLevelBlockCount,
+      hasEvents: generated.hasEvents,
+      runtime: generated.runtime,
+      fallbackReason: generated.fallbackReason,
+      yail: generated.code,
+    });
   }
 
   if (

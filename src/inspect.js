@@ -104,7 +104,7 @@ function titleOrField(block, name) {
   );
 }
 
-function summarizeBlock(block) {
+function blockInfo(block) {
   const type = block.getAttribute('type') || 'unknown';
   if (type === 'component_event') {
     const mutation = findDescendant(
@@ -117,28 +117,40 @@ function summarizeBlock(block) {
       titleOrField(block, 'COMPONENT_SELECTOR') ||
       '?';
     const event = (mutation && mutation.getAttribute('event_name')) || '?';
-    return `event ${instance}.${event}`;
+    const name = `${instance}.${event}`;
+    return { kind: 'event', name, instance, event, summary: `event ${name}` };
   }
   const legacyEvent = type.match(/^(.+)_([A-Z][A-Za-z0-9_]*)$/);
   if (legacyEvent) {
-    return `event ${legacyEvent[1]}.${legacyEvent[2]}`;
+    const name = `${legacyEvent[1]}.${legacyEvent[2]}`;
+    return {
+      kind: 'event',
+      name,
+      instance: legacyEvent[1],
+      event: legacyEvent[2],
+      summary: `event ${name}`,
+    };
   }
   if (type === 'procedures_defnoreturn' || type === 'procedures_defreturn') {
     const name = titleOrField(block, 'NAME') || '?';
-    return `procedure ${name}`;
+    return { kind: 'procedure', name, summary: `procedure ${name}` };
   }
   if (type === 'global_declaration') {
     const name = titleOrField(block, 'NAME') || titleOrField(block, 'VAR') || '?';
-    return `global ${name}`;
+    return { kind: 'global', name, summary: `global ${name}` };
   }
-  return `block ${type}`;
+  return { kind: 'block', name: type, summary: `block ${type}` };
 }
 
-function readTopLevelBlocks(bkyPath) {
-  if (!safeStat(bkyPath)) {
-    return { missing: true, summaries: [] };
+function summarizeBlock(block) {
+  return blockInfo(block).summary;
+}
+
+function readTopLevelBlocks(bkyPath, bkyContent) {
+  if (bkyContent === undefined && !safeStat(bkyPath)) {
+    return { missing: true, summaries: [], entries: [] };
   }
-  const xml = fs.readFileSync(bkyPath, 'utf8');
+  const xml = bkyContent === undefined ? fs.readFileSync(bkyPath, 'utf8') : bkyContent;
   let dom;
   try {
     // Load jsdom lazily so routine validate/generate commands do not pay its
@@ -154,10 +166,14 @@ function readTopLevelBlocks(bkyPath) {
     if (!root || root.localName !== 'xml') {
       throw new Error('root element must be <xml>');
     }
-    const summaries = Array.from(root.children)
+    const entries = Array.from(root.children)
       .filter((node) => node.localName === 'block')
-      .map(summarizeBlock);
-    return { missing: false, summaries };
+      .map(blockInfo);
+    return {
+      missing: false,
+      summaries: entries.map((entry) => entry.summary),
+      entries,
+    };
   } finally {
     if (dom) {
       dom.window.close();
@@ -176,20 +192,75 @@ function formatComponentProperties(component) {
   return parts.length ? ` ${parts.join(' ')}` : '';
 }
 
-function componentLines(component, depth) {
+function componentLines(component, depth, options = {}) {
   if (!component || typeof component !== 'object') {
     return [];
   }
+  const level = depth - 1;
+  if (Number.isInteger(options.maxDepth) && level > options.maxDepth) {
+    return [];
+  }
   const indent = '  '.repeat(depth);
+  const props = options.showProps === false ? '' : formatComponentProperties(component);
   const lines = [
-    `${indent}${component.$Name} (${component.$Type})${formatComponentProperties(component)}`,
+    `${indent}${component.$Name} (${component.$Type})${props}`,
   ];
   if (Array.isArray(component.$Components)) {
+    if (Number.isInteger(options.maxDepth) && level >= options.maxDepth) {
+      return lines;
+    }
     for (const child of component.$Components) {
-      lines.push(...componentLines(child, depth + 1));
+      lines.push(...componentLines(child, depth + 1, options));
     }
   }
   return lines;
+}
+
+function countComponents(component) {
+  if (!component || typeof component !== 'object') {
+    return 0;
+  }
+  let count = 1;
+  if (Array.isArray(component.$Components)) {
+    for (const child of component.$Components) {
+      count += countComponents(child);
+    }
+  }
+  return count;
+}
+
+function componentNode(component, depth, options) {
+  if (!component || typeof component !== 'object') {
+    return null;
+  }
+  if (Number.isInteger(options.maxDepth) && depth > options.maxDepth) {
+    return null;
+  }
+  const node = { name: component.$Name, type: component.$Type };
+  if (options.showProps !== false) {
+    const properties = {};
+    for (const key of KEY_COMPONENT_PROPERTIES) {
+      if (typeof component[key] === 'string' && component[key].trim() !== '') {
+        properties[key] = component[key];
+      }
+    }
+    if (Object.keys(properties).length > 0) {
+      node.properties = properties;
+    }
+  }
+  if (
+    Array.isArray(component.$Components) &&
+    component.$Components.length > 0 &&
+    (!Number.isInteger(options.maxDepth) || depth < options.maxDepth)
+  ) {
+    const children = component.$Components
+      .map((child) => componentNode(child, depth + 1, options))
+      .filter(Boolean);
+    if (children.length > 0) {
+      node.children = children;
+    }
+  }
+  return node;
 }
 
 function collectScmFiles(sourceDir, rootDir) {
@@ -222,18 +293,18 @@ function collectScmFiles(sourceDir, rootDir) {
   });
 }
 
-function formatScreenSection(screen) {
-  const parsed = parseScm(fs.readFileSync(screen.scmPath, 'utf8'));
+function formatScreenSection(screen, options = {}) {
+  const parsed = screen.parsed || parseScm(fs.readFileSync(screen.scmPath, 'utf8'));
   const lines = [];
   lines.push(
     screen.packageName
       ? `${screen.name} (${screen.packageName})`
       : `${screen.name}`
   );
-  for (const line of componentLines(parsed.formObject.Properties, 1)) {
+  for (const line of componentLines(parsed.formObject.Properties, 1, options)) {
     lines.push(line);
   }
-  const blocks = readTopLevelBlocks(screen.bkyPath);
+  const blocks = screen.blocks || readTopLevelBlocks(screen.bkyPath);
   if (blocks.missing) {
     lines.push(`  Blocks: missing ${path.basename(screen.bkyPath)}`);
   } else {
@@ -249,11 +320,105 @@ function formatScreenSection(screen) {
   return lines;
 }
 
+function groupEvents(entries, screenName) {
+  const byEvent = new Map();
+  for (const entry of entries) {
+    if (entry.kind !== 'event') {
+      continue;
+    }
+    const instance = entry.instance === screenName ? '' : entry.instance;
+    if (!byEvent.has(entry.event)) {
+      byEvent.set(entry.event, []);
+    }
+    const instances = byEvent.get(entry.event);
+    if (!instances.includes(instance)) {
+      instances.push(instance);
+    }
+  }
+  return Array.from(byEvent.entries())
+    .map(([event, instances]) => {
+      const shown = instances.filter(Boolean);
+      if (shown.length === 0) {
+        return event;
+      }
+      return `${event}(${shown.join(',')})`;
+    })
+    .join(',');
+}
+
+function formatSummaryLine(screen) {
+  const parsed = screen.parsed;
+  const componentCount = countComponents(parsed.formObject.Properties);
+  const blocks = screen.blocks || readTopLevelBlocks(screen.bkyPath);
+  const entries = blocks.missing ? [] : blocks.entries;
+  const events = groupEvents(entries, screen.name);
+  const procedures = entries
+    .filter((entry) => entry.kind === 'procedure')
+    .map((entry) => entry.name)
+    .join(',');
+  return `${screen.name}:${componentCount}/${events}/${procedures}`;
+}
+
+function buildInspectJson(projectInfo, screens, options) {
+  const payload = {
+    project: projectInfo
+      ? {
+          name: projectInfo.name,
+          main: projectInfo.main,
+          propertiesPath: projectInfo.propertiesPath,
+          extensions: projectInfo.extensions,
+        }
+      : null,
+    screens: screens.map((screen) => {
+      const parsed = screen.parsed;
+      const componentCount = countComponents(parsed.formObject.Properties);
+      const blocks = screen.blocks || readTopLevelBlocks(screen.bkyPath);
+      const entries = blocks.missing ? [] : blocks.entries;
+      if (options.summary) {
+        return {
+          name: screen.name,
+          packageName: screen.packageName,
+          componentCount,
+          events: entries
+            .filter((entry) => entry.kind === 'event')
+            .map((entry) => entry.name),
+          procedures: entries
+            .filter((entry) => entry.kind === 'procedure')
+            .map((entry) => entry.name),
+        };
+      }
+      return {
+        name: screen.name,
+        packageName: screen.packageName,
+        componentCount,
+        components: componentNode(parsed.formObject.Properties, 0, options),
+        blocks: {
+          missing: blocks.missing,
+          topLevelCount: entries.length,
+          events: entries
+            .filter((entry) => entry.kind === 'event')
+            .map((entry) => entry.name),
+          procedures: entries
+            .filter((entry) => entry.kind === 'procedure')
+            .map((entry) => entry.name),
+          globals: entries
+            .filter((entry) => entry.kind === 'global')
+            .map((entry) => entry.name),
+          other: entries
+            .filter((entry) => entry.kind === 'block')
+            .map((entry) => entry.summary),
+        },
+      };
+    }),
+  };
+  return payload;
+}
+
 /**
  * Build a compact, read-only hierarchy/summary of a project directory or one
  * .scm screen. Never writes files.
  */
-function inspectTarget(target) {
+function inspectTarget(target, options = {}) {
   if (!target) {
     throw new Error('tree requires a project directory or .scm file');
   }
@@ -267,6 +432,7 @@ function inspectTarget(target) {
 
   const lines = [];
   let screens = [];
+  let projectInfo = null;
   if (stat.isDirectory()) {
     const project = resolveProject(absolute);
     const projectName = project.properties.name || path.basename(project.projectRoot);
@@ -292,6 +458,20 @@ function inspectTarget(target) {
         packageName: `${project.packagePrefix}.${name}`,
       };
     });
+    if (options.screen) {
+      screens = screens.filter((screen) => screen.name === options.screen);
+      if (screens.length === 0) {
+        throw new Error(`Screen ${options.screen} not found in ${target}`);
+      }
+    }
+    projectInfo = {
+      name: projectName,
+      main,
+      propertiesPath: propertiesRel.split(path.sep).join('/'),
+      extensions: extensionsInfo.components.map(
+        (component) => `${component.name} (${component.type})`
+      ),
+    };
     lines.push(`  screens: ${screens.length}`);
     if (screens.length === 0) {
       lines.push('  (no .scm screens found)');
@@ -299,6 +479,9 @@ function inspectTarget(target) {
     lines.push('');
   } else if (stat.isFile() && /\.scm$/i.test(absolute)) {
     const name = path.basename(absolute, path.extname(absolute));
+    if (options.screen && options.screen !== name) {
+      throw new Error(`Screen ${options.screen} not found in ${target}`);
+    }
     const propertiesPath = findPropertiesUpward(path.dirname(absolute));
     screens = [
       {
@@ -308,11 +491,59 @@ function inspectTarget(target) {
         packageName: packageForScreen(propertiesPath, name),
       },
     ];
+  } else if (stat.isFile() && /\.ai2$/i.test(absolute)) {
+    const { compileTargetInMemory } = require('./dsl');
+    const compiled = compileTargetInMemory(absolute).screens[0];
+    const name = compiled.screenName;
+    if (options.screen && options.screen !== name) {
+      throw new Error(`Screen ${options.screen} not found in ${target}`);
+    }
+    const propertiesPath = findPropertiesUpward(path.dirname(absolute));
+    screens = [
+      {
+        name,
+        scmPath: compiled.scmPath,
+        bkyPath: compiled.bkyPath,
+        packageName: packageForScreen(propertiesPath, name),
+        compiled,
+      },
+    ];
   } else {
-    throw new Error(`Expected a project directory or .scm file: ${target}`);
+    throw new Error(`Expected a project directory, .scm, or .ai2 file: ${target}`);
   }
 
-  const sections = screens.map((screen) => formatScreenSection(screen).join('\n'));
+  for (const screen of screens) {
+    screen.parsed = parseScm(
+      screen.compiled ? screen.compiled.scm : fs.readFileSync(screen.scmPath, 'utf8')
+    );
+    screen.blocks = screen.compiled
+      ? readTopLevelBlocks(null, screen.compiled.bky)
+      : readTopLevelBlocks(screen.bkyPath);
+  }
+
+  const formatOptions = {
+    maxDepth: Number.isInteger(options.depth) ? options.depth : null,
+    showProps: options.noProps !== true,
+  };
+
+  if (options.json) {
+    return (
+      JSON.stringify(
+        buildInspectJson(projectInfo, screens, {
+          ...formatOptions,
+          summary: Boolean(options.summary),
+        }),
+        null,
+        2
+      ) + '\n'
+    );
+  }
+  if (options.summary) {
+    return screens.map(formatSummaryLine).join('\n') + '\n';
+  }
+
+  const sections = screens
+    .map((screen) => formatScreenSection(screen, formatOptions).join('\n'));
   lines.push(sections.join('\n\n'));
   return lines.join('\n').replace(/\n+$/, '') + '\n';
 }

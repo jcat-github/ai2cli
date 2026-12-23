@@ -7,6 +7,8 @@ const { spawnSync } = require('child_process');
 const { validateProject } = require('./validate');
 const { exportAia, formatValidationFailures } = require('./archive');
 const { parseJavaProperties } = require('./properties');
+const { parseScm } = require('./scm');
+const { getMainScreenName, projectConfigErrors } = require('./project-config');
 const { createZip, readZip } = require('./zip');
 const { detectJava } = require('./tool-detect');
 
@@ -169,6 +171,28 @@ function inspectAiaArchive(aiaPath) {
         'The buildserver compiles .yail, not .scm/.bky; create a buildable archive with ' +
         '"ai2cli export <project-dir> --out <file.aia>" or pass the project directory to "ai2cli build".'
     );
+  }
+  const mainScreenName = getMainScreenName(properties);
+  for (const entry of fileEntries) {
+    if (!entry.name.startsWith('src/') || !/\.scm$/i.test(entry.name)) {
+      continue;
+    }
+    let parsed;
+    try {
+      parsed = parseScm(entry.data.toString('utf8'));
+    } catch (err) {
+      throw new Error(`Invalid .aia archive: cannot parse ${entry.name}: ${err.message}`);
+    }
+    const configErrors = projectConfigErrors({
+      formProperties: parsed.formObject.Properties,
+      properties,
+      screenLabel: entry.name,
+      propertiesLabel: 'youngandroidproject/project.properties',
+      mainScreen: parsed.formName === mainScreenName,
+    });
+    if (configErrors.length > 0) {
+      throw new Error(`Invalid .aia archive: ${configErrors[0]}`);
+    }
   }
   return { buffer, projectName: properties.name, main: properties.main, yailFiles };
 }

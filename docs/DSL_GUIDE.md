@@ -6,6 +6,9 @@ screens. `ai2cli compile` merges one or more `.ai2` modules into the canonical
 `simple_components.json` metadata and any hydrated extension descriptors under
 `assets/external_comps/`.
 
+For a compact command and syntax overview, see
+[`DSL_CHEATSHEET.md`](DSL_CHEATSHEET.md).
+
 ```sh
 node bin/ai2cli.js compile <project-dir | file.ai2> [--strict] [--package <name>] [--runtime <mode>]
 ```
@@ -24,6 +27,32 @@ node bin/ai2cli.js compile <project-dir | file.ai2> [--strict] [--package <name>
 
 The compiled `.scm` and `.bky` remain the canonical App Inventor files, so
 `validate`, `lint`, `preview`, `export`, and `build` work unchanged.
+
+## Direct `.ai2` targets and live preview
+
+Read-only commands accept a `.ai2` file directly:
+
+```sh
+node bin/ai2cli.js validate <path>/Screen1.ai2 --strict
+node bin/ai2cli.js lint <path>/Screen1.ai2 --strict
+node bin/ai2cli.js tree <path>/Screen1.ai2 --summary
+node bin/ai2cli.js describe --root <path>/Screen1.ai2
+```
+
+These commands compile the affected screen in memory (and use a temporary
+directory only for the YAIL dry-run), so they never create or modify the
+project's `.scm`/`.bky` files.
+
+`ai2cli preview <project-dir | file.ai2>` is DSL-first: it compiles `.ai2`
+sources once when starting, then watches `.ai2` files under the source tree.
+When an `.ai2` edit is saved, the bridge runs the same compile pipeline as
+`ai2cli compile`, rebuilds the active screen, and pushes it to the Companion
+once. The `.scm`/`.bky` files written by that compile are generated outputs;
+the bridge suppresses their watcher events so one `.ai2` edit produces one
+compile and one push, not a reload loop. Edit `.ai2` sources rather than
+hand-editing generated `.scm`/`.bky` files while preview is running. Compile
+errors are reported through `generationError` while the last good YAIL stays
+live until the next valid edit.
 
 ## Official reference documentation (local copies)
 
@@ -119,6 +148,15 @@ screen Screen1(
 
 - `screen Name(Property: value, ...) { components }` declares the Form and its
   designer properties. `Title` defaults to the screen name when omitted.
+- Explicit app-level screen properties must agree with their
+  `project.properties` counterparts: `Theme` ↔ `theme`, `Sizing` ↔ `sizing`,
+  `ActionBar` ↔ `actionbar`, `PrimaryColor`/`PrimaryColorDark`/`AccentColor` ↔
+  `color.primary`/`color.primary.dark`/`color.accent`, `Icon` ↔ `icon`,
+  `AppName` ↔ `aname`, `VersionCode`/`VersionName` ↔
+  `versioncode`/`versionname`, `AndroidMinSdk` ↔ `androidminsdk`, and
+  `DefaultFileScope` ↔ `defaultfilescope`. `compile` synchronizes these keys
+  from the main screen (and rejects conflicting screen `Theme` values);
+  `validate` and `build` reject any remaining mismatch with a clear error.
 - Each component is `ComponentType(Name: "InstanceName", Property: value, ...)`
   with an optional `{ ... }` block for child components.
 - `Name` is special: it sets the component instance name and must begin with a
@@ -186,6 +224,38 @@ UI property validation is descriptor-driven:
 - Component-typed properties (`editorType: "component:..."`, for example
   `Map.LocationSensor` or `Trendline.ChartData`) must name an existing
   component of the required type. Forward references are allowed.
+
+### Width and Height dimensions
+
+`Width` and `Height` are numeric layout properties on visible components. Use
+raw integer values; quoted keywords such as `"fill"` and `"92%"` are not
+supported.
+
+| Value | Meaning |
+| --- | --- |
+| Positive integer | Fixed dimension, in responsive units (dp-like under `Sizing: "Responsive"`) |
+| `-1` | Automatic / wrap content |
+| `-2` | Fill parent |
+| `-1000 - P` | `P%` of the screen width/height, where `P` is `0..100` (for example `-1050` = 50%, `-1092` = 92%) |
+
+```ai2
+screen Screen1() {
+  VerticalScrollArrangement(Name: "Root", Width: -2, Height: -2) {
+    VerticalArrangement(Name: "Content", Width: -1092, Height: -1) {
+      Label(Name: "Title", Text: "Hello", Width: -2)
+      Button(Name: "Next", Text: "Next", Width: -2, Height: 52)
+    }
+  }
+}
+```
+
+Validation rejects non-integers, `0`, negative values outside `-1000..-1100`
+such as `-3` or `-999`, and values beyond `-1100`. Percentages are
+screen-relative, not parent-relative; use `-2` to fill the immediate parent.
+Use `Width`/`Height`, not `WidthPercent`/`HeightPercent` (those are write-only
+block properties and are not valid layout DSL properties). The same rules are
+enforced for literal `Component.Width = ...` / `Component.Height = ...`
+assignments in logic.
 
 ### Color conversions
 
@@ -280,9 +350,23 @@ var settings = dict{"theme": "dark"}
   are available when inference cannot decide.
 - A bare component name not in variable scope is a component reference value
   (emits `component_component_block`), for example `Ball1.CollidingWith(Ball2)`.
-- Local `var` declarations inside blocks are not supported; use globals,
-  parameters, or `raw_xml` with `local_declaration_statement` /
-  `local_declaration_expression`.
+- Local declarations use `local name = expression` statements, scoped to the
+  remainder of the enclosing block (`local_declaration_statement`), or
+  `let name = expression in body` expressions (`local_declaration_expression`):
+
+  ```ai2
+  to compute(x) {
+    local temp = x + 1
+    return let y = temp * 2 in y + 1
+  }
+  ```
+
+  Initializer expressions are evaluated in the outer scope; the local is visible
+  only in the following statements (`local`) or the `in` body (`let`).
+  Local names must be unique within one block; nested blocks may shadow outer
+  locals. Reserved keywords/builtins and same-scope parameter or loop-variable
+  names are rejected. Locals shadow globals and are emitted as unprefixed
+  lexical references.
 
 ### Procedures
 
@@ -295,8 +379,7 @@ to reset() {
 to add(a, b) -> a + b
 
 to compute(x) {
-  temp = x + 1
-  return temp
+  return x + 1
 }
 ```
 
@@ -379,6 +462,12 @@ Ball1.CollidingWith(Ball2)                  // Ball2 is component_component_bloc
   is wrapped in `controls_eval_but_ignore` so the `.bky` is valid statement XML.
 - A void method/procedure used inside a value expression is rejected at compile
   time.
+- Property assignments in logic apply the same descriptor typing as UI
+  properties: quoted color strings on color properties become color/numeric
+  blocks, quoted boolean and numeric strings become `logic_boolean` /
+  `math_number`, and invalid literals (for example `Label.TextColor =
+  "not-a-color"`) are compile errors instead of runtime `Bad arguments`
+  failures.
 - Bare component instance names passed as arguments emit `component_component_block`
   with the component's type and instance name. This supports component-typed
   methods such as `Ball1.CollidingWith(Ball2)` and `ChartData2D.ChangeDataSource`.
@@ -423,6 +512,7 @@ literal component type and emits the generic all-components list block.
 | `list[i]` | `lists_select_item` (`LIST`, `NUM`) for lists; `text_segment` for text (`START=i`, `LENGTH=1`) |
 | `text[i]`, `"abc"[i]`, chained `list[i][j]` | postfix indexing; 1-based integer guard |
 | user procedure call `f(x)` | `procedures_callreturn` / `procedures_callnoreturn` |
+| `let y = expr in body` | `local_declaration_expression` |
 | `call Comp.Method(x)` | `component_method` |
 | builtin function calls (see below) | corresponding built-in block |
 | `raw_xml """..."""` | verbatim Blockly XML (see below) |

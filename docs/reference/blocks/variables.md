@@ -37,7 +37,7 @@ This block follows the same rules as `get`. Only variables in scope will be avai
 
 ### initialize local name to - in (do)
 
-**DSL syntax:** Not modeled inside statement blocks; use procedure parameters or `for each` loop variables, or `raw_xml` with `local_declaration_statement`.
+**DSL syntax:** `local name = expression` declares a variable for the remainder of the current statement block (emits `local_declaration_statement`). The initializer runs in the outer scope; nested blocks may shadow the name.
 
 
 This block is a mutator that allows you to create new variables that are only used in the procedure you run in the DO part of the block. This way all variables in this procedure will all start with the same value each time the procedure is run. NOTE: This block differs from the block described below because it is a DO block. You can attach *statements* to it. Statements *do* things. That is why this block has space inside for statement blocks to be attached.
@@ -46,7 +46,7 @@ You can rename the variables in this block at any time and any corresponding blo
 
 ### initialize local name to - in (return)
 
-**DSL syntax:** Not modeled inside expressions; use procedure parameters, or `raw_xml` with `local_declaration_expression`.
+**DSL syntax:** `let name = expression in body` declares a variable for the `body` expression (emits `local_declaration_expression`). Nest `let` expressions for multiple bindings.
 
 
 This block is a mutator that allows you to create new variables that are only used in the procedure you run in the RETURN part of the block. This way all variables in this procedure will all start with the same value each time the procedure is run. NOTE: This block differs from the block described above because it is a RETURN block. You can attach *expressions* to it. Expressions *return* a value. That is why this block has a socket for plugging in expressions.

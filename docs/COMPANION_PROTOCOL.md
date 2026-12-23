@@ -284,6 +284,14 @@ Requirements observed in the pinned sources:
   YAIL/revision stays available and the error is reported in `/preview/state`.
 - Companion `/_values` return values `pushScreen`/`popScreen` drive the bridge's screen stack:
   the bridge switches to the requested (or previous) screen and pushes that screen's REPL YAIL.
+- The bridge keeps exactly one `/_values` long-poll outstanding and uses a client timeout
+  (15s) longer than the Companion's 10s blocking `RetValManager.fetch(true)` wait. Abandoning
+  the request earlier lets the still-blocked phone-side request consume and discard queued
+  `pushScreen`/`popScreen` values, and enough abandoned requests can exhaust AppInvHTTPD's
+  HTTP session thread pool.
+- In legacy/LAN mode `/_getversion` does not reset the Companion's sequence counter (only
+  secure USB/direct mode does), so the bridge preserves its sequence across ordinary
+  reconnects and resets to `1` only when explicitly recovering a lost session.
 
 ## 5. Version / `YaVersion` checks
 

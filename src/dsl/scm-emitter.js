@@ -174,12 +174,12 @@ function emitScreenUi(screenDecl, context) {
       }
       validateChildPlacement(parent, node, descriptor);
       const size = node.size == null ? '8' : node.size;
-      if (!/^-?(?:\d+(?:\.\d+)?)$/.test(size) || Number(size) < 0) {
+      if (!/^\d+$/.test(size) || Number(size) < 1) {
         fail(
           label,
           node.line,
           node.col,
-          `spacer(size) requires a non-negative number (found ${JSON.stringify(size)})`
+          `spacer(size) requires a positive integer (found ${JSON.stringify(size)})`
         );
       }
       const name = allocName('Spacer');

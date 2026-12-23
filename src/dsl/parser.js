@@ -488,9 +488,11 @@ class Parser {
         case 'var':
           this.error(
             tok,
-            'Local var declarations are not supported inside blocks; declare globals with "var" at the top level'
+            'Local var declarations are not supported inside blocks; use "local name = expression" instead'
           );
           break;
+        case 'local':
+          return this.parseLocalStatement();
         default:
           break;
       }
@@ -508,6 +510,23 @@ class Parser {
     }
     this.expectStatementEnd();
     return { kind: 'expr_stmt', expr, line: tok.line, col: tok.col };
+  }
+
+  parseLocalStatement() {
+    const kw = this.consume();
+    const name = this.expect('IDENT', 'local variable name');
+    this.skipNewlines();
+    this.expect('=');
+    this.skipNewlines();
+    const expr = this.parseExpression();
+    this.expectStatementEnd();
+    return {
+      kind: 'local',
+      name: name.value,
+      expr,
+      line: kw.line,
+      col: kw.col,
+    };
   }
 
   parseIf() {
@@ -880,6 +899,29 @@ class Parser {
       return this.parsePostfix({ kind: 'list', items, line: tok.line, col: tok.col });
     }
     if (tok.type === 'IDENT') {
+      if (tok.value === 'let') {
+        this.consume();
+        const name = this.expect('IDENT', 'local variable name');
+        this.skipNewlines();
+        this.expect('=');
+        this.skipNewlines();
+        const init = this.parseExpression();
+        this.skipNewlines();
+        const inTok = this.expect('IDENT', '"in"');
+        if (inTok.value !== 'in') {
+          this.error(inTok, 'Expected "in" after let binding');
+        }
+        this.skipNewlines();
+        const body = this.parseExpression();
+        return this.parsePostfix({
+          kind: 'let',
+          name: name.value,
+          init,
+          body,
+          line: tok.line,
+          col: tok.col,
+        });
+      }
       if (tok.value === 'true' || tok.value === 'false') {
         this.consume();
         return this.parsePostfix({

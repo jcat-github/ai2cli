@@ -663,6 +663,7 @@ function lintTarget(targetArg, options = {}) {
   let scope;
   let projectRoot;
   const screenEntries = [];
+  let precompiled = null;
 
   if (stat.isDirectory()) {
     scope = 'project';
@@ -702,6 +703,15 @@ function lintTarget(targetArg, options = {}) {
         }
       }
     }
+  } else if (stat.isFile() && /\.ai2$/i.test(target)) {
+    const { compileTargetInMemory } = require('./dsl');
+    precompiled = compileTargetInMemory(target).screens[0];
+    scope = 'screen';
+    const propertiesPath = findPropertiesFile(path.dirname(target), 12);
+    projectRoot = propertiesPath
+      ? resolveRootForProperties(propertiesPath)
+      : path.dirname(target);
+    screenEntries.push(precompiled.scmPath);
   } else if (stat.isFile() && /\.scm$/i.test(target)) {
     scope = 'screen';
     const propertiesPath = findPropertiesFile(path.dirname(target), 12);
@@ -710,7 +720,7 @@ function lintTarget(targetArg, options = {}) {
       : path.dirname(target);
     screenEntries.push(target);
   } else {
-    throw new Error(`Expected a project directory or .scm file: ${targetArg}`);
+    throw new Error(`Expected a project directory, .scm, or .ai2 file: ${targetArg}`);
   }
 
   const resolvedRoot =
@@ -723,28 +733,36 @@ function lintTarget(targetArg, options = {}) {
     const bkyPath = scmPath.replace(/\.scm$/i, '.bky');
     const relScm = displayPath(projectRoot, scmPath);
     const relBky = displayPath(projectRoot, bkyPath);
+    const generated =
+      precompiled && path.resolve(scmPath) === path.resolve(precompiled.scmPath)
+        ? precompiled
+        : null;
     screens.push({ name, scmPath, bkyPath, relScm, relBky });
     let parsed = null;
     try {
-      parsed = parseScm(fs.readFileSync(scmPath, 'utf8'));
+      parsed = parseScm(generated ? generated.scm : fs.readFileSync(scmPath, 'utf8'));
     } catch (err) {
       errors.push(`${relScm}: ${err.message}`);
     }
     let bkyXml;
-    try {
-      const bkyStat = fs.lstatSync(bkyPath);
-      if (bkyStat.isSymbolicLink()) {
-        errors.push(`${relBky}: symlinks are not allowed`);
-      } else if (!bkyStat.isFile()) {
-        errors.push(`${relBky}: blocks path is not a regular file`);
-      } else {
-        bkyXml = fs.readFileSync(bkyPath, 'utf8');
-      }
-    } catch (err) {
-      if (err.code === 'ENOENT') {
-        errors.push(`${relBky}: matching blocks file not found`);
-      } else {
-        errors.push(`${relBky}: ${err.message}`);
+    if (generated) {
+      bkyXml = generated.bky;
+    } else {
+      try {
+        const bkyStat = fs.lstatSync(bkyPath);
+        if (bkyStat.isSymbolicLink()) {
+          errors.push(`${relBky}: symlinks are not allowed`);
+        } else if (!bkyStat.isFile()) {
+          errors.push(`${relBky}: blocks path is not a regular file`);
+        } else {
+          bkyXml = fs.readFileSync(bkyPath, 'utf8');
+        }
+      } catch (err) {
+        if (err.code === 'ENOENT') {
+          errors.push(`${relBky}: matching blocks file not found`);
+        } else {
+          errors.push(`${relBky}: ${err.message}`);
+        }
       }
     }
     if (bkyXml === undefined) {

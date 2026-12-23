@@ -202,9 +202,7 @@ Use the current Blockly XML namespace at the root:
 The vendored fixtures also include older files using
 `xmlns="http://www.w3.org/1999/xhtml"` and bare `<xml>`. The Blockly namespace above is the
 current format and is accepted by the pinned loader. `https://google.com` is not the Blockly XML
-namespace; `ai2cli init` scaffolding emits an empty workspace as
-`<xml xmlns="https://google.com"></xml>` (tolerated by validation/YAIL generation), so replace it
-with the current Blockly namespace when adding real blocks.
+namespace; `ai2cli init` scaffolding emits an empty workspace in the current Blockly namespace.
 
 Every `<block>` should have a unique `id` within the `.bky` file. IDs may be simple
 XML-safe strings such as `event_button_click`, `set_label_text`, or `math_one`; they must not

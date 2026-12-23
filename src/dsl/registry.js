@@ -10,6 +10,7 @@ const { loadExternalComponents } = require('../extensions');
 const {
   parseColorString,
   argbHexToScm,
+  dimensionValueError,
   fail,
 } = require('./shared');
 
@@ -283,6 +284,12 @@ function scmPropertyValue(value, descriptor, propName, label, line, col, context
         col,
         `expected a non-negative number, found ${JSON.stringify(value.value)}`
       );
+    }
+    if (propName === 'Width' || propName === 'Height') {
+      const dimensionError = dimensionValueError(propName, numeric);
+      if (dimensionError) {
+        propertyFail(descriptor, propName, label, line, col, dimensionError);
+      }
     }
     return raw;
   }

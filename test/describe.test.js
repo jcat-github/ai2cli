@@ -138,3 +138,30 @@ test('describe example mutation snippets are well-formed XML', () => {
     assert.equal(doc.getElementsByTagName('parsererror').length, 0, snippet);
   }
 });
+
+test('describe --dsl prints .ai2 usage and omits .bky XML snippets', () => {
+  const button = runCli(['describe', 'Button', '--dsl']);
+  assert.equal(button.status, 0, button.stderr);
+  assert.match(button.stdout, /\.ai2 properties:/);
+  assert.match(button.stdout, /\.ai2 events:/);
+  assert.match(button.stdout, /when Button1\.Click\(\)/);
+  assert.doesNotMatch(button.stdout, /<block/);
+  assert.doesNotMatch(button.stdout, /\.bky mutation snippets/);
+
+  const clock = runCli(['describe', 'Clock', '--dsl']);
+  assert.equal(clock.status, 0, clock.stderr);
+  assert.match(clock.stdout, /\.ai2 methods:/);
+  assert.match(clock.stdout, /call Clock1\.FormatTime\(/);
+  assert.doesNotMatch(clock.stdout, /<block/);
+});
+
+test('describe --no-snippets keeps metadata and suppresses XML templates', () => {
+  const result = runCli(['describe', 'Button', '--no-snippets']);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /^Button\s+\$Version 8$/m);
+  assert.match(result.stdout, /\.scm properties:/);
+  assert.match(result.stdout, /events:/);
+  assert.match(result.stdout, /methods:/);
+  assert.doesNotMatch(result.stdout, /<block/);
+  assert.doesNotMatch(result.stdout, /\.bky mutation snippets/);
+});

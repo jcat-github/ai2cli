@@ -5,6 +5,7 @@ const fs = require('fs');
 const path = require('path');
 const { VENDOR_DIR } = require('./upstream');
 const { readJavaProperties } = require('./properties');
+const { PROJECT_CONFIG_FIELDS } = require('./project-config');
 const { PREFIX, SUFFIX } = require('./scm');
 
 const SIMPLE_COMPONENTS_PATH = path.join(VENDOR_DIR, 'simple_components.json');
@@ -78,7 +79,19 @@ const JAVA_KEYWORDS = new Set([
   'null',
 ]);
 
-const EMPTY_BKY = '<xml xmlns="https://google.com"></xml>\n';
+const BLOCKLY_XML_NS = 'https://developers.google.com/blockly/xml';
+
+function projectConfigDefault(key) {
+  const field = PROJECT_CONFIG_FIELDS.find((item) => item.key === key);
+  if (!field) {
+    throw new Error(`Missing project config default for "${key}"`);
+  }
+  return field.defaultValue;
+}
+
+const DEFAULT_PROJECT_THEME = projectConfigDefault('theme');
+const DEFAULT_PROJECT_SIZING = projectConfigDefault('sizing');
+const EMPTY_BKY = `<xml xmlns="${BLOCKLY_XML_NS}"></xml>\n`;
 
 function readYaConstant(source, name) {
   const match = source.match(
@@ -236,7 +249,7 @@ function generateUuid() {
   return crypto.randomBytes(4).readInt32BE(0).toString();
 }
 
-function renderScreenScm(screenName, metadata, uuid) {
+function renderScreenScm(screenName, metadata, uuid, options = {}) {
   const formObject = {
     YaVersion: metadata.yaVersion,
     Source: 'Form',
@@ -246,6 +259,7 @@ function renderScreenScm(screenName, metadata, uuid) {
       $Version: metadata.formVersion,
       Uuid: uuid || generateUuid(),
       Title: screenName,
+      ...(options.theme ? { Theme: options.theme } : {}),
       $Components: [],
     },
   };
@@ -260,8 +274,8 @@ function renderProjectProperties(appName, packageName) {
     'source=../src',
     'assets=../assets',
     'build=../build',
-    'sizing=Responsive',
-    'theme=Classic',
+    `sizing=${DEFAULT_PROJECT_SIZING}`,
+    `theme=${DEFAULT_PROJECT_THEME}`,
     '',
   ].join('\n');
 }
@@ -413,7 +427,11 @@ function initProject(options = {}) {
   fs.mkdirSync(packageDir, { recursive: true });
   fs.mkdirSync(assetsDir, { recursive: true });
   fs.writeFileSync(propertiesPath, renderProjectProperties(appName, packageName), 'utf8');
-  fs.writeFileSync(screenScmPath, renderScreenScm('Screen1', metadata), 'utf8');
+  fs.writeFileSync(
+    screenScmPath,
+    renderScreenScm('Screen1', metadata, null, { theme: DEFAULT_PROJECT_THEME }),
+    'utf8'
+  );
   fs.writeFileSync(screenBkyPath, EMPTY_BKY, 'utf8');
 
   return {
@@ -463,7 +481,13 @@ function addScreen(options = {}) {
     throw new Error(`Blocks file for screen ${screenName} already exists: ${screenBkyPath}`);
   }
   fs.mkdirSync(packageDir, { recursive: true });
-  fs.writeFileSync(screenScmPath, renderScreenScm(screenName, metadata), 'utf8');
+  fs.writeFileSync(
+    screenScmPath,
+    renderScreenScm(screenName, metadata, null, {
+      theme: project.properties.theme || DEFAULT_PROJECT_THEME,
+    }),
+    'utf8'
+  );
   fs.writeFileSync(screenBkyPath, EMPTY_BKY, 'utf8');
   return {
     projectDir: project.projectRoot,
@@ -544,4 +568,3 @@ module.exports = {
   resolveProject,
   isWithin,
 };
-

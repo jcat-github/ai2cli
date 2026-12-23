@@ -12,6 +12,18 @@ const { loadExternalComponents, findProjectRootForScm } = require('./extensions'
 const DEFAULT_PORT = 8000;
 const COMPANION_PACKAGE = 'edu.mit.appinventor.aicompanion3';
 const COMPANION_ACTIVITY = `${COMPANION_PACKAGE}/.Screen1`;
+// AppInvHTTPD's /_values endpoint calls RetValManager.fetch(true), which blocks
+// for up to 10 seconds. Keep the client timeout above that window so abandoned
+// long-polls cannot steal queued return values or exhaust the HTTPD thread pool.
+const COMPANION_VALUES_TIMEOUT_MS = 15000;
+const COMPACT_STATE_FIELDS = [
+  'screen',
+  'revision',
+  'companion.connected',
+  'companion.lastError',
+  'lastPush',
+  'generationError',
+];
 
 // Upstream Blockly.ReplMgr.PROTECT_ENUM_ANDROID, sent once at the start of a session.
 const PROTECT_ENUM_ANDROID =
@@ -59,6 +71,58 @@ function randomSessionCode() {
     code += String.fromCharCode(97 + Math.floor(Math.random() * 26));
   }
   return code;
+}
+
+function parseStateProjection(searchParams, options = {}) {
+  const fieldsValues = searchParams.getAll('fields');
+  let fields = null;
+  if (fieldsValues.length > 0) {
+    fields = fieldsValues
+      .join(',')
+      .split(',')
+      .map((field) => field.trim())
+      .filter(Boolean);
+  } else {
+    const compact = searchParams.get('compact');
+    if (compact === '1' || compact === 'true') {
+      fields = [...COMPACT_STATE_FIELDS];
+    }
+  }
+  if (!fields || fields.length === 0) {
+    return null;
+  }
+  if (options.includeSeq && !fields.includes('stateSeq')) {
+    fields = ['stateSeq', ...fields];
+  }
+  return fields;
+}
+
+function projectState(fullState, fields) {
+  const projected = {};
+  for (const field of fields) {
+    const parts = String(field).split('.').filter(Boolean);
+    if (parts.length === 0) {
+      continue;
+    }
+    let value = fullState;
+    for (const part of parts) {
+      if (value == null || typeof value !== 'object' || !(part in value)) {
+        value = null;
+        break;
+      }
+      value = value[part] === undefined ? null : value[part];
+    }
+    let target = projected;
+    for (let i = 0; i < parts.length - 1; i++) {
+      const key = parts[i];
+      if (!target[key] || typeof target[key] !== 'object') {
+        target[key] = {};
+      }
+      target = target[key];
+    }
+    target[parts[parts.length - 1]] = value;
+  }
+  return projected;
 }
 
 // Mirrors Blockly.ReplMgr.quoteUnicode: escape everything outside 0x20..0x7e as
@@ -414,7 +478,7 @@ async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
   return json;
 }
 
-async function pollCompanionValues(baseUrl, timeoutMs = 1500) {
+async function pollCompanionValues(baseUrl, timeoutMs = COMPANION_VALUES_TIMEOUT_MS) {
   const res = await fetchWithTimeout(
     `${baseUrl.replace(/\/+$/, '')}/_values`,
     {
@@ -640,7 +704,7 @@ class PreviewBridge {
     this.port = null;
     this._watchers = [];
     this._assetWatcher = null;
-    this._sseClients = new Set();
+    this._sseClients = new Map();
     this._pollWaiters = new Set();
     this._pushChain = Promise.resolve();
     this._buildChain = null;
@@ -651,9 +715,15 @@ class PreviewBridge {
     this._heartbeatTimer = null;
     this._stopped = false;
     this._pollGeneration = 0;
+    this._pollActive = 0;
+    this._pollCompanion = null;
     this._pushRetryAttempts = 0;
     this._yailSession = null;
     this._screenHistory = [];
+    this._pendingAi2Changes = new Set();
+    this._generatedFileMtimes = new Map();
+    this._generatedSuppressUntil = 0;
+    this._compileInProgress = false;
     this._companionSwitchChain = Promise.resolve();
     this.externalInfo = { components: [], packages: [], errors: [] };
     this.externalComponents = [];
@@ -749,6 +819,11 @@ class PreviewBridge {
     };
   }
 
+  getProjectedState(projection) {
+    const state = this.getState();
+    return projection ? projectState(state, projection) : state;
+  }
+
   async _doBuild() {
     if (!this._yailSession) {
       this._yailSession = createYailSession({
@@ -779,6 +854,7 @@ class PreviewBridge {
     this._refreshExternalComponents();
     let result;
     try {
+      await this._compilePendingAi2Changes();
       result = await this._doBuild();
     } catch (err) {
       const message = err && err.message ? err.message : String(err);
@@ -835,6 +911,100 @@ class PreviewBridge {
       `revision ${this.state.revision} [${this.screen}]: ${this.state.yailBytes} bytes YAIL, ` +
         `${this.assets.length} asset(s)`
     );
+    return true;
+  }
+
+  _snapshotGeneratedFiles() {
+    const snapshot = new Map();
+    if (!this.sourceDir) {
+      return snapshot;
+    }
+    const walk = (dir) => {
+      let entries;
+      try {
+        entries = fs.readdirSync(dir, { withFileTypes: true });
+      } catch (_) {
+        return;
+      }
+      for (const entry of entries) {
+        if (entry.isSymbolicLink()) {
+          continue;
+        }
+        const full = path.join(dir, entry.name);
+        if (entry.isDirectory()) {
+          walk(full);
+        } else if (entry.isFile() && /\.(scm|bky)$/i.test(entry.name)) {
+          try {
+            snapshot.set(full, fs.statSync(full).mtimeMs);
+          } catch (_) {
+            // File disappeared between readdir and stat; ignore it.
+          }
+        }
+      }
+    };
+    walk(this.sourceDir);
+    return snapshot;
+  }
+
+  _recordGeneratedWrites(before) {
+    const after = this._snapshotGeneratedFiles();
+    let recorded = 0;
+    for (const [file, mtimeMs] of after) {
+      if (before.get(file) === mtimeMs) {
+        continue;
+      }
+      this._generatedFileMtimes.set(file, mtimeMs);
+      recorded++;
+    }
+    if (recorded > 0) {
+      this._generatedSuppressUntil = Date.now() + Math.max(1000, this.debounceMs * 4);
+    }
+    return recorded;
+  }
+
+  _isGeneratedSourceWrite(absPath) {
+    if (!absPath || Date.now() > this._generatedSuppressUntil) {
+      return false;
+    }
+    const resolved = path.resolve(absPath);
+    const recorded = this._generatedFileMtimes.get(resolved);
+    if (recorded === undefined) {
+      return false;
+    }
+    try {
+      return fs.statSync(resolved).mtimeMs === recorded;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  async _compilePendingAi2Changes() {
+    if (!this._pendingAi2Changes || this._pendingAi2Changes.size === 0) {
+      return false;
+    }
+    const changed = [...this._pendingAi2Changes];
+    this._pendingAi2Changes.clear();
+    if (!this.sourceDir) {
+      return false;
+    }
+    const target = this.projectRoot || changed.find((file) => /\.ai2$/i.test(file));
+    if (!target) {
+      return false;
+    }
+    // compileTarget writes canonical .scm/.bky files. Suppress events for
+    // those generated writes so one .ai2 edit yields one compile and one push.
+    this._compileInProgress = true;
+    const before = this._snapshotGeneratedFiles();
+    try {
+      const { compileTarget } = require('./dsl');
+      await compileTarget(target, { runtime: this.runtime, verbose: this.verbose });
+    } finally {
+      this._compileInProgress = false;
+      const recorded = this._recordGeneratedWrites(before);
+      if (recorded > 0) {
+        this._log(`compiled .ai2 change(s); suppressed ${recorded} generated file event(s)`);
+      }
+    }
     return true;
   }
 
@@ -951,9 +1121,10 @@ class PreviewBridge {
 
   _notify() {
     const data = this.getState();
-    const payload = `event: state\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of this._sseClients) {
+    for (const [res, projection] of this._sseClients) {
       try {
+        const payloadState = projection ? projectState(data, projection) : data;
+        const payload = `event: state\ndata: ${JSON.stringify(payloadState)}\n\n`;
         res.write(payload);
       } catch (_) {
         this._sseClients.delete(res);
@@ -1057,7 +1228,6 @@ class PreviewBridge {
     const version = await getCompanionVersion(companion.url, 3000);
     companion.version = version.version || null;
     companion.fqcn = version.fqcn;
-    companion.seq = 1;
     companion.connected = true;
     companion.lastError = null;
     if (version.fqcn !== true) {
@@ -1068,6 +1238,7 @@ class PreviewBridge {
       );
     }
     if (reset) {
+      companion.seq = 1;
       companion.macrosSent = false;
       companion.pushedAssets.clear();
       companion.extensionsSignature = null;
@@ -1091,26 +1262,45 @@ class PreviewBridge {
   }
 
   _startValuePolling(companion) {
-    if (this._pollTimer || this._stopped) {
+    if (this._stopped) {
+      return;
+    }
+    if (this._pollTimer) {
+      return;
+    }
+    if (this._pollActive === this._pollGeneration && this._pollCompanion === companion) {
       return;
     }
     const generation = ++this._pollGeneration;
+    this._pollCompanion = companion;
     const tick = async () => {
+      this._pollTimer = null;
       if (this._stopped || generation !== this._pollGeneration) {
         return;
       }
       if (!this.companion || this.companion !== companion || !companion.connected) {
         return;
       }
+      this._pollActive = generation;
       try {
-        const json = await pollCompanionValues(companion.url, 1200);
-        if (json && json.status === 'OK') {
+        const json = await pollCompanionValues(companion.url);
+        if (
+          generation === this._pollGeneration &&
+          json &&
+          json.status === 'OK'
+        ) {
           this._processValues(json.values);
         }
       } catch (_) {
         // Timeouts and transient errors are normal for the long-poll endpoint.
       }
+      if (this._pollActive === generation) {
+        this._pollActive = 0;
+      }
       if (this._stopped || generation !== this._pollGeneration) {
+        return;
+      }
+      if (!this.companion || this.companion !== companion || !companion.connected) {
         return;
       }
       this._pollTimer = setTimeout(tick, 300);
@@ -1126,6 +1316,8 @@ class PreviewBridge {
 
   _stopValuePolling() {
     this._pollGeneration++;
+    this._pollActive = 0;
+    this._pollCompanion = null;
     if (this._pollTimer) {
       clearTimeout(this._pollTimer);
       this._pollTimer = null;
@@ -1403,8 +1595,17 @@ class PreviewBridge {
         try {
           const watcher = fs.watch(dir, (eventType, changed) => {
             const name = changed ? String(changed) : '';
-            if (!name || /\.(scm|bky)$/i.test(name)) {
+            const full = name ? path.join(dir, name) : null;
+            if (!name || /\.ai2$/i.test(name)) {
+              if (full) {
+                this._pendingAi2Changes.add(full);
+              }
               this._triggerChange();
+            }
+            if (!name || /\.(scm|bky)$/i.test(name)) {
+              if (!this._compileInProgress && !this._isGeneratedSourceWrite(full)) {
+                this._triggerChange();
+              }
             }
             if (!name || eventType === 'rename') {
               this._watchSourceTree();
@@ -1472,7 +1673,7 @@ class PreviewBridge {
     }
     this._log(
       sourceWatcherCount > 0
-        ? `watching ${this.sourceDir} (${sourceWatcherCount} dir(s), all .scm/.bky screens)` +
+        ? `watching ${this.sourceDir} (${sourceWatcherCount} dir(s), all .ai2/.scm/.bky screens)` +
             (this._assetWatcher ? `, and ${this.assetsDir}` : '')
         : `watching ${path.basename(this.scmPath)}, ${path.basename(this.bkyPath)}` +
             (this._assetWatcher ? `, and ${this.assetsDir}` : '')
@@ -1758,7 +1959,8 @@ class PreviewBridge {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
       }
-      this._sendJson(res, 200, this.getState());
+      const projection = parseStateProjection(url.searchParams);
+      this._sendJson(res, 200, this.getProjectedState(projection));
       return;
     }
 
@@ -1841,7 +2043,9 @@ class PreviewBridge {
         0,
         Math.min(30000, Number(url.searchParams.get('timeout') || '10000'))
       );
-      const data = this.getState();
+      const projection = parseStateProjection(url.searchParams, { includeSeq: true });
+      const fullState = this.getState();
+      const data = projection ? projectState(fullState, projection) : fullState;
       if (data.stateSeq > since || timeout === 0) {
         this._sendJson(res, 200, data);
         return;
@@ -1849,9 +2053,13 @@ class PreviewBridge {
       await new Promise((resolve) => {
         const waiter = {
           since,
+          projection,
           resolve: (state) => {
             try {
-              this._sendJson(res, 200, state);
+              const payloadState = waiter.projection
+                ? projectState(state, waiter.projection)
+                : state;
+              this._sendJson(res, 200, payloadState);
             } finally {
               resolve();
             }
@@ -1861,7 +2069,12 @@ class PreviewBridge {
         waiter.timer = setTimeout(() => {
           this._pollWaiters.delete(waiter);
           try {
-            this._sendJson(res, 200, this.getState());
+            const current = this.getState();
+            this._sendJson(
+              res,
+              200,
+              waiter.projection ? projectState(current, waiter.projection) : current
+            );
           } finally {
             resolve();
           }
@@ -1892,8 +2105,13 @@ class PreviewBridge {
         Connection: 'keep-alive',
         'Access-Control-Allow-Origin': '*',
       });
-      res.write(`retry: 1000\nevent: state\ndata: ${JSON.stringify(this.getState())}\n\n`);
-      this._sseClients.add(res);
+      const projection = parseStateProjection(url.searchParams, { includeSeq: true });
+      res.write(
+        `retry: 1000\nevent: state\ndata: ${JSON.stringify(
+          this.getProjectedState(projection)
+        )}\n\n`
+      );
+      this._sseClients.set(res, projection);
       req.on('close', () => {
         this._sseClients.delete(res);
       });
@@ -1959,7 +2177,7 @@ class PreviewBridge {
     this.state.server = { host: this.host, port: this.port, lan: this.lan };
     this.state.stateSeq++;
     this._heartbeatTimer = setInterval(() => {
-      for (const res of this._sseClients) {
+      for (const res of this._sseClients.keys()) {
         try {
           res.write(': ping\n\n');
         } catch (_) {
@@ -2032,7 +2250,7 @@ class PreviewBridge {
         // ignore
       }
     }
-    for (const res of Array.from(this._sseClients)) {
+    for (const res of Array.from(this._sseClients.keys())) {
       try {
         res.end();
       } catch (_) {
@@ -2088,6 +2306,7 @@ module.exports = {
   loadCompanionExtensions,
   postNewblocks,
   pollCompanionValues,
+  COMPANION_VALUES_TIMEOUT_MS,
   listProjectScreens,
   findScreenFiles,
   defaultSourceDir,

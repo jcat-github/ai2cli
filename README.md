@@ -10,6 +10,9 @@ component schemas (`describe`), semantic lint rules (`lint`), dry-run validation
 agent workflow in [`SKILL.md`](SKILL.md). Routine development stays local and fast; APK/AAB builds
 are release-only and use a pinned upstream Java buildserver.
 
+For a compact command and `.ai2` syntax overview, see
+[`docs/DSL_CHEATSHEET.md`](docs/DSL_CHEATSHEET.md).
+
 ![Scientific Calculator demo running on Android](examples/scientific-calculator/screenshot.png)
 
 Working examples live in [`examples/`](examples/): a full 1,970-block Scientific Calculator in
@@ -187,16 +190,17 @@ theme=Classic
 | `ai2cli add-screen <ScreenName> --root <project>` | Add a screen using the project's package path |
 | `ai2cli add-asset <file> --root <project> [--name <targetName>]` | Add an asset safely under `assets/` |
 | `ai2cli add-extension <file.aix> --root <project>` | Safely install an external component package |
-| `ai2cli tree <project-dir \| .scm>` (alias `inspect`) | Print component hierarchy and top-level block summary |
-| `ai2cli validate <project-dir \| .scm>` (alias `check`) | Static checks plus dry-run YAIL generation |
-| `ai2cli lint <project-dir \| .scm> [--strict] [--json]` | Fast offline semantic checks (logic, layout, dead code) |
+| `ai2cli tree <project-dir \| .scm \| .ai2>` (alias `inspect`) | Print component hierarchy and top-level block summary (`--summary`, `--screen`, `--depth`, `--no-props`, `--json`) |
+| `ai2cli validate <project-dir \| .scm \| .ai2>` (alias `check`) | Static checks plus dry-run YAIL generation (`--strict`, `--json`, `--quiet`) |
+| `ai2cli lint <project-dir \| .scm \| .ai2> [--strict] [--json]` | Fast offline semantic checks (logic, layout, dead code) (`--quiet`) |
 | `ai2cli generate-yail <target> [options]` | Generate app or REPL YAIL |
-| `ai2cli describe [ComponentName] [--root <project>]` | List components or show exact schema/templates |
-| `ai2cli preview <target> [options]` | Live preview through Companion over USB or LAN |
+| `ai2cli describe [ComponentName] [--root <project \| .ai2>]` | List components or show exact schema/templates (`--dsl`, `--no-snippets`) |
+| `ai2cli preview <project-dir \| .scm \| .ai2> [options]` | Live preview through Companion over USB or LAN |
 | `ai2cli export <project-dir> [--out <file.aia>] [--no-yail]` | Package a deterministic `.aia` |
 | `ai2cli import <file.aia> --out <project-dir>` | Safely unpack and validate an `.aia` |
 | `ai2cli build <project-dir \| .aia> [--apk \| --aab]` | Release-only build via the upstream buildserver |
 | `ai2cli doctor [options]` | Read-only environment readiness check |
+| `ai2cli help <command>`, `ai2cli <command> --help` | Per-command help |
 | `ai2cli --help`, `ai2cli --version` | Usage and pinned upstream version |
 
 ### Targets
@@ -204,43 +208,64 @@ theme=Classic
 Commands that take a `<target>` accept:
 
 - a `.scm` file (its sibling `.bky` and `.yail` are used by default),
+- a `.ai2` source file (for `validate`, `lint`, `tree`/`inspect`, `describe --root`, and
+  `preview`), or
 - a project directory (screens are searched under `src/`), or
 - a screen name such as `Screen1` with `--root <dir>`.
 
 Use `--screen <name>` to choose a non-main screen for a project directory.
 
+Read-only commands (`validate`, `lint`, `tree`/`inspect`, and `describe`) compile a direct
+`.ai2` target in memory (or in a temporary directory for the YAIL dry-run) and never modify the
+project. `compile` and `preview` write the generated canonical `.scm`/`.bky` files next to the
+`.ai2` sources.
+
 ## Inspect and validate
 
 ```sh
-ai2cli tree <project-dir | .scm>
-ai2cli inspect <project-dir | .scm>
-ai2cli validate <project-dir | .scm>
-ai2cli check <project-dir | .scm>
+ai2cli tree <project-dir | .scm | .ai2>
+ai2cli inspect <project-dir | .scm | .ai2>
+ai2cli validate <project-dir | .scm | .ai2>
+ai2cli check <project-dir | .scm | .ai2>
 ```
 
 `tree`/`inspect` prints each screen's component hierarchy (`$Name`, `$Type`, and identifying
 properties such as `Title`, `Text`, `Hint`, `Picture`, `Source`) plus top-level `.bky` blocks
 (events such as `Button1.Click`, procedures, and global variables). It is read-only.
 
+Optional projections keep output compact without changing the default:
+
+- `--summary` prints one compact line per screen (`Name:components/events/procedures`).
+- `--screen <Name>` filters to one screen.
+- `--depth <n>` limits component nesting (`0` = screen root only).
+- `--no-props` omits identifying properties.
+- `--json` prints a structured project/screen/component/block payload.
+
 `validate`/`check` verifies project metadata, the `.scm` wrapper and required fields, screen
 filename/name agreement, matching `.bky` files, block/mutation/component bindings, referenced
 assets, and dry-run YAIL generation. It never writes `.yail` files and exits `0` on success or
 `1` with per-file errors on stderr. Use `--runtime auto|linkedom|jsdom|chromium` and `--verbose`
 if needed. `auto` uses `linkedom` first and falls back to `jsdom`, then headless Chromium.
+`--json` emits structured results (without embedding generated YAIL), and `--quiet` suppresses
+success output while keeping warnings/errors and exit codes.
+
+When the target is a `.ai2` file, `validate` and `lint` compile that screen in memory first and
+validate/lint the result without creating or changing `.scm`/`.bky` files.
 
 ## Lint
 
 ```sh
-ai2cli lint <project-dir | .scm>
-ai2cli lint <project-dir | .scm> --strict
-ai2cli lint <project-dir | .scm> --json
+ai2cli lint <project-dir | .scm | .ai2>
+ai2cli lint <project-dir | .scm | .ai2> --strict
+ai2cli lint <project-dir | .scm | .ai2> --json
+ai2cli lint <project-dir | .scm | .ai2> --quiet
 ```
 
 `lint` is pure static analysis (no network, device, or YAIL generation) over the project's
 `.scm`/`.bky` files. Run it after `validate` and fix warnings before launching `preview`.
 Semantic warnings are non-blocking by default; `--strict` exits `1` on any warning (and also
 applies to `validate --strict`). `--json` prints structured results with `rule`, `file`,
-`screen`, and `message` fields.
+`screen`, and `message` fields. `--quiet` suppresses success headers while keeping diagnostics.
 
 Rules:
 
@@ -273,6 +298,8 @@ type, `.scm` properties with editor types/defaults, block properties, events, me
 copy-pasteable `.bky` mutation snippets. With `--root <project-dir>`, installed external
 components from `assets/external_comps` are included and their descriptors are hydrated for
 `validate`, `lint`, `tree`, and `generate-yail` as well.
+`--dsl` prints `.ai2`-oriented property/event/method usage and omits `.bky` XML snippets;
+`--no-snippets` keeps the metadata while suppressing only the XML templates.
 
 ## Extensions (`.aix`)
 
@@ -321,11 +348,13 @@ unless `--package` is passed. Without `--out`, generated YAIL is written next to
 ## Preview on Android
 
 `ai2cli preview <target>` validates the project and generates `--repl` YAIL before serving.
-Invalid `.scm`/`.bky` files fail immediately without opening a port.
+Invalid `.scm`/`.bky` files fail immediately without opening a port. A `.ai2` target is compiled
+once before serving, then recompiled automatically on later edits.
 
 ```sh
 ai2cli preview <project-dir> --usb
 ai2cli preview <project-dir> --lan
+ai2cli preview src/com/example/app/Screen1.ai2 --lan
 ```
 
 Preview options:
@@ -373,14 +402,22 @@ rendezvous registrations. In Companion:
 3. Enter the session code or scan the printed QR payload `<host-ip>:<port>;<code>`.
 
 Non-loopback bridge requests require the session code (`?code=<code>` or header
-`x-ai2cli-code`). The bridge watches `.scm`, `.bky`, and `assets/`; valid edits live-reload, while
-invalid edits keep the last good YAIL and record `generationError` until the next valid edit.
+`x-ai2cli-code`). The bridge watches `.ai2`, `.scm`, `.bky`, and `assets/`. Editing any `.ai2`
+file under the source tree recompiles the affected project through the normal compile pipeline,
+then rebuilds and pushes the active screen once. Generated `.scm`/`.bky` writes from that compile
+are coalesced and are not treated as new user edits, so there is no watcher loop. Valid edits
+live-reload; invalid edits keep the last good YAIL and record `generationError` until the next
+valid edit.
+
+Generated `.scm`/`.bky` files remain canonical and are owned by `compile`/`preview`; edit `.ai2`
+files instead of hand-editing their generated outputs while preview is running. Direct `.scm`
+and `.bky` edits still work for projects without `.ai2` sources.
 
 ### Multi-screen preview
 
 `preview <project-dir>` starts on the project's main screen from
 `youngandroidproject/project.properties` unless `--screen <ScreenName>` is passed. All
-`src/**/*.scm` and `.bky` files are watched, so edits to any screen are picked up without
+`src/**/*.ai2`, `.scm`, and `.bky` files are watched, so edits to any screen are picked up without
 restarting the bridge.
 
 Switch the active screen with the local bridge endpoint:
@@ -396,6 +433,12 @@ The bridge regenerates `--repl` YAIL for that screen with its own package/form n
 assets and loading extension packages first if needed), and updates `screen`/`formName`/
 `packageName`/`screens` in `GET /preview/state`. Invalid screen names return `400` and unknown
 screens return `404`.
+
+`GET /preview/state` keeps its full shape by default. Use `?compact=1` for
+`screen`, `revision`, `companion.connected`, `companion.lastError`, `lastPush`, and
+`generationError` without asset/watcher/server payloads, or `?fields=screen,revision,...` to
+select dot-path fields. The same projections work on `/preview/poll` and `/preview/events`
+(where `stateSeq` is included so polling/SSE remains usable).
 
 Companion `/_values` return values `pushScreen` (with `screen`) and `popScreen` are also
 monitored: the bridge follows the screen stack, switches the active screen, and pushes that

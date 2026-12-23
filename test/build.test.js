@@ -14,7 +14,7 @@ const SAMPLE = path.join(ROOT, 'examples', 'sample-project');
 const { parseArgs } = require('../src/cli');
 const { buildProject, buildMainArgs, buildJavaCommand } = require('../src/build');
 const { exportAia } = require('../src/archive');
-const { readZip } = require('../src/zip');
+const { createZip, readZip } = require('../src/zip');
 
 function runCli(args) {
   return spawnSync(process.execPath, [BIN, ...args], {
@@ -332,6 +332,81 @@ test('buildProject refuses an invalid project before invoking the buildserver', 
       runner,
     }),
     /Project validation failed[\s\S]*Screen1\.bky|Project validation failed/i
+  );
+  assert.equal(runner.calls.length, 0);
+  assert.equal(fs.existsSync(outPath), false);
+});
+
+test('buildProject rejects project-directory theme mismatch before invoking the buildserver', async () => {
+  const tmp = makeTemp();
+  const project = copySample(tmp);
+  const propertiesPath = path.join(project, 'youngandroidproject', 'project.properties');
+  fs.appendFileSync(propertiesPath, 'theme=Classic\n', 'utf8');
+  const scmPath = path.join(project, 'src', 'com', 'example', 'clock', 'Screen1.scm');
+  fs.writeFileSync(
+    scmPath,
+    fs
+      .readFileSync(scmPath, 'utf8')
+      .replace('"Title":"ClockTest"', '"Title":"ClockTest","Theme":"AppTheme"'),
+    'utf8'
+  );
+  const toolchainDir = makeFakeToolchain(path.join(tmp, 'toolchain'));
+  const runner = makeMockRunner();
+  const outPath = path.join(tmp, 'out.apk');
+
+  await assert.rejects(
+    buildProject({
+      target: project,
+      ext: 'apk',
+      outPath,
+      toolchainDir,
+      tmpRoot: tmp,
+      runner,
+    }),
+    /Project validation failed[\s\S]*screen Theme "AppTheme" does not match project\.properties theme "Classic"/
+  );
+  assert.equal(runner.calls.length, 0);
+  assert.equal(fs.existsSync(outPath), false);
+});
+
+test('buildProject rejects prepacked .aia theme mismatch before invoking the buildserver', async () => {
+  const tmp = makeTemp();
+  const project = copySample(tmp);
+  const baseAia = path.join(tmp, 'base.aia');
+  await exportAia({ projectDir: project, outPath: baseAia });
+  const entries = readZip(fs.readFileSync(baseAia))
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => ({ name: entry.name, data: entry.data }));
+  const propsEntry = entries.find(
+    (entry) => entry.name === 'youngandroidproject/project.properties'
+  );
+  propsEntry.data = Buffer.from(
+    propsEntry.data.toString('utf8') + 'theme=Classic\n',
+    'utf8'
+  );
+  const scmEntry = entries.find((entry) => entry.name.endsWith('/Screen1.scm'));
+  scmEntry.data = Buffer.from(
+    scmEntry.data
+      .toString('utf8')
+      .replace('"Title":"ClockTest"', '"Title":"ClockTest","Theme":"AppTheme"'),
+    'utf8'
+  );
+  const mismatchedAia = path.join(tmp, 'mismatched-theme.aia');
+  fs.writeFileSync(mismatchedAia, createZip(entries));
+  const toolchainDir = makeFakeToolchain(path.join(tmp, 'toolchain'));
+  const runner = makeMockRunner();
+  const outPath = path.join(tmp, 'out.apk');
+
+  await assert.rejects(
+    buildProject({
+      target: mismatchedAia,
+      ext: 'apk',
+      outPath,
+      toolchainDir,
+      tmpRoot: tmp,
+      runner,
+    }),
+    /Invalid \.aia archive:[\s\S]*screen Theme "AppTheme" does not match project\.properties theme "Classic"/
   );
   assert.equal(runner.calls.length, 0);
   assert.equal(fs.existsSync(outPath), false);
