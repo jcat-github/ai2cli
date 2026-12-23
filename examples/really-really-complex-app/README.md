@@ -45,17 +45,17 @@ All data lives in the shared TinyDB namespace `nexus`.
 Run from the ai2cli checkout root:
 
 ```sh
-node bin/ai2cli.js compile really-really-complex-app --strict
-node bin/ai2cli.js validate really-really-complex-app
-node bin/ai2cli.js lint really-really-complex-app --strict
-node bin/ai2cli.js export really-really-complex-app --out really-really-complex-app/ReallyReallyComplex.aia
-node bin/ai2cli.js build really-really-complex-app --apk --out really-really-complex-app/ReallyReallyComplex.apk
+node bin/ai2cli.js compile examples/really-really-complex-app --strict
+node bin/ai2cli.js validate examples/really-really-complex-app
+node bin/ai2cli.js lint examples/really-really-complex-app --strict
+node bin/ai2cli.js export examples/really-really-complex-app --out examples/really-really-complex-app/ReallyReallyComplex.aia
+node bin/ai2cli.js build examples/really-really-complex-app --apk --out examples/really-really-complex-app/ReallyReallyComplex.apk
 ```
 
 Live preview on a USB/wireless-ADB phone running MIT AI2 Companion:
 
 ```sh
-node bin/ai2cli.js preview really-really-complex-app --usb --port 8000
+node bin/ai2cli.js preview examples/really-really-complex-app --usb --port 8000
 ```
 
 ## Manual test checklist

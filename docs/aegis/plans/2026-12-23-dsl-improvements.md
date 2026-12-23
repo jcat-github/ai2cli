@@ -26,7 +26,7 @@ compatible. New syntax and flags are additive.
 
 - Changing App Inventor runtime/YAIL semantics.
 - WebRTC Companion support.
-- Changing the `ran-meng-hao` app or its business logic.
+- Changing the `examples/ran-meng-hao` app or its business logic.
 - Replacing canonical `.scm`/`.bky` artifacts with a new project format.
 - Device UI automation or install/screenshot tooling.
 
@@ -163,7 +163,7 @@ npm test
 
 Exit criteria:
 
-- `tree --summary` on `ran-meng-hao` emits a compact summary (target under 1 KB for the
+- `tree --summary` on `examples/ran-meng-hao` emits a compact summary (target under 1 KB for the
   eight-screen project).
 - `describe Button --dsl` contains `.ai2` usage and no `<block` XML.
 - `help preview` prints only preview-related options.
@@ -385,9 +385,9 @@ node --test test/*.test.js
 Additional checks:
 
 - `node bin/ai2cli.js compile examples/modular-counter --strict`
-- `node bin/ai2cli.js compile ran-meng-hao --strict` (do not commit generated output)
-- `node bin/ai2cli.js validate ran-meng-hao --strict`
-- `node bin/ai2cli.js lint ran-meng-hao --strict`
+- `node bin/ai2cli.js compile examples/ran-meng-hao --strict` (do not commit generated output)
+- `node bin/ai2cli.js validate examples/ran-meng-hao --strict`
+- `node bin/ai2cli.js lint examples/ran-meng-hao --strict`
 - Phase 2 live LAN smoke test; no app source changes.
 
 ## Risks And Mitigations
