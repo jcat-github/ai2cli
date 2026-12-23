@@ -368,6 +368,39 @@ var settings = dict{"theme": "dark"}
   names are rejected. Locals shadow globals and are emitted as unprefixed
   lexical references.
 
+### Type annotations
+
+Type annotations are optional. They use a small, case-sensitive vocabulary:
+`text`, `number`, `boolean`, `list`, `dict`, `component`, and `any`.
+
+```ai2
+var items: list = []
+var settings: dict = dict{"theme": "dark"}
+
+to joinNames(names: list, sep: text) -> text {
+  return join(length(names), sep)
+}
+
+to double(x: number) -> number => x * 2
+```
+
+- Globals use `var name: type = expression`.
+- Procedure parameters use `name: type` inside the parameter list.
+- Block-bodied return types use `-> type { ... }`; expression-bodied return
+  types use `-> type => expression`.
+- `any` accepts any value and disables checking for that position.
+- Annotations are compile-time metadata and are not written into `.scm` or
+  `.bky` output. They take precedence over call-site inference when selecting
+  typed builtins such as `length`, `isEmpty`, `reverse`, `min`, and `max`.
+  Programs without annotations keep the existing call-site inference behavior.
+- The compiler checks annotated global initializers, annotated procedure
+  arguments, and annotated procedure returns. When both the expected and
+  inferred types are known and differ, compilation fails with the expected and
+  received types at the source location. Unknown or ambiguous expressions are
+  treated as `any` rather than rejected.
+- An unknown annotation name, a duplicate parameter, or an annotated procedure
+  with no return value is a compile error.
+
 ### Procedures
 
 ```ai2
@@ -386,6 +419,9 @@ to compute(x) {
 - `to name(params) { ... }` emits `procedures_defnoreturn`; calls emit
   `procedures_callnoreturn`.
 - `to name(params) -> expr` emits `procedures_defreturn` with `RETURN = expr`.
+- `to name(params: type) -> type { ... }` and
+  `to name(params: type) -> type => expr` are the annotated forms; see
+  [Type annotations](#type-annotations).
 - A block-bodied procedure whose final statement is `return expr` also emits
   `procedures_defreturn`. Earlier/nested `return` statements are compile errors
   (only the final top-level return is supported).
@@ -811,12 +847,19 @@ Compile errors are reported as `file:line:col: message` and include:
 - reserved/built-in names used for globals, procedures, components, or event
   aliases
 - wrong argument counts and method/procedure return/statement misuse
+- type-annotation mismatches for annotated globals, procedure arguments, and
+  procedure returns (including the expected and received types)
 - invalid property values/types, component-typed property references, color
   literals, invalid container nesting, or 1-based index values below 1 /
   non-integer literals
 - XML 1.0-invalid control characters in string literals
 - terminal statements followed by another statement in the same list
 - `break` outside a loop
+
+Unknown component, component-type, property, event, method, variable, and
+procedure errors include a nearest-name suggestion when a close match exists.
+Block-level diagnostics also show the short source line that triggered the
+error.
 
 After a successful compile, exit code is `0` only when both `validate` and
 `lint` pass (and, with `--strict`, when there are no lint warnings). Typical

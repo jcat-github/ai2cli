@@ -4,7 +4,7 @@
 
 const { fail, findInvalidXmlChar, formatXmlCodePoint } = require('./shared');
 
-const TWO_CHAR_OPS = new Set(['..', '->', '==', '!=', '<=', '>=']);
+const TWO_CHAR_OPS = new Set(['..', '->', '=>', '==', '!=', '<=', '>=']);
 const SINGLE_CHAR_OPS = new Set('{}()[],:;.+-*/^=<>'.split(''));
 
 function tokenize(source, label) {

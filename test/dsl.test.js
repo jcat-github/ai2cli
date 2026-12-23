@@ -1599,6 +1599,240 @@ when Screen1.Initialize {
   assert.equal(count('text_length'), 0);
 });
 
+test('uses type annotations before call-site inference', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "Display", Text: "x")
+}
+var items: list = []
+var label: text = "label"
+to joinNames(names: list, sep: text) -> text {
+  return join(length(names), sep)
+}
+to reverseValues(values: list) -> list {
+  return reverse(values)
+}
+when Screen1.Initialize {
+  Display.Text = joinNames(items, ":")
+  Display.Text = join(length(reverseValues(items)))
+  Display.Text = join(length(label))
+  Display.Text = join(reverse(label))
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  const count = (type) => (bky.match(new RegExp(`type="${type}"`, 'g')) || []).length;
+  assert.equal(count('lists_length'), 2, 'list annotations should choose list length');
+  assert.equal(count('text_length'), 1, 'text annotations should choose text length');
+  assert.equal(count('lists_reverse'), 1, 'list parameter annotation should choose list reverse');
+  assert.equal(count('text_reverse'), 1, 'text global annotation should choose text reverse');
+});
+
+test('accepts every documented type annotation and arrow return syntax', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "Label", Text: "x")
+}
+var textValue: text = "x"
+var numberValue: number = 1
+var booleanValue: boolean = true
+var listValue: list = [1, 2]
+var dictValue: dict = dict{"k": 1}
+to useComponent(value: component, fallback: any) -> any => fallback
+when Screen1.Initialize {
+  Label.Text = join(useComponent(Label, textValue))
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+});
+
+test('validates annotated globals, arguments, and returns with source context', async (t) => {
+  const cases = [
+    {
+      label: 'wrong annotated global initializer',
+      body: 'var items: list = 1',
+      pattern: /Global "items" initializer expected type list, received number/,
+      context: /var items: list = 1/,
+    },
+    {
+      label: 'wrong annotated parameter',
+      body: `
+to add(x: number) -> number => x + 1
+when Screen1.Initialize {
+  L.Text = join(add("oops"))
+}`,
+      pattern: /Procedure "add" argument "x" expected type number, received text/,
+    },
+    {
+      label: 'wrong returned value',
+      body: `
+to name() -> number {
+  return "x"
+}
+when Screen1.Initialize {
+  L.Text = "ok"
+}`,
+      pattern: /Procedure "name" return expected type number, received text/,
+    },
+    {
+      label: 'wrong arrow returned value',
+      body: `
+to toString(x: text) -> number => x
+when Screen1.Initialize {
+  L.Text = join(toString("x"))
+}`,
+      pattern: /Procedure "toString" return expected type number, received text/,
+    },
+    {
+      label: 'missing return for annotated procedure',
+      body: `
+to label() -> text {
+  L.Text = "x"
+}`,
+      pattern: /Procedure "label" is annotated to return text but has no return value/,
+    },
+    {
+      label: 'unknown type annotation',
+      body: 'var items: numbr = []',
+      pattern: /Unknown type annotation "numbr".*Did you mean "number"\?/,
+      context: null,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "x") }
+${item.body}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /Screen1\.ai2:\d+:\d+/, item.label);
+        if (item.context !== null) {
+          assert.match(err.message, /\n\s+\d+ \| /, item.label);
+          if (item.context) {
+            assert.match(err.message, item.context, item.label);
+          }
+        }
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('reports nearest-name suggestions and source context for unknown DSL names', async (t) => {
+  const cases = [
+    {
+      label: 'unknown component',
+      body: 'Labl.Text = "x"',
+      pattern: /Unknown component "Labl".*Did you mean "Label"\?/,
+    },
+    {
+      label: 'unknown property',
+      body: 'Label.Txt = "x"',
+      pattern: /Unknown property "Txt" on component "Label".*Did you mean "Text"\?/,
+    },
+    {
+      label: 'unknown method',
+      body: 'call Store.StorValue("k", 1)',
+      pattern: /Unknown method "StorValue" on component "Store".*Did you mean "StoreValue"\?/,
+    },
+    {
+      label: 'unknown event',
+      body: 'when Button.Cick { Label.Text = "x" }',
+      pattern: /Unknown event "Cick" on component "Button".*Did you mean "Click"\?/,
+      topLevel: true,
+    },
+    {
+      label: 'unknown variable',
+      body: 'counts = 1',
+      pattern: /Unknown variable "counts".*Did you mean "count"\?/,
+    },
+    {
+      label: 'unknown procedure',
+      body: 'Label.Text = join(helpr())',
+      pattern: /Unknown procedure or builtin "helpr".*Did you mean "helper"\?/,
+    },
+    {
+      label: 'unknown component type',
+      body: 'when any Labl.Click { Label.Text = "x" }',
+      pattern: /Unknown component type "Labl".*Did you mean "Label"\?/,
+      topLevel: true,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "Label", Text: "x")
+  Button(Name: "Button", Text: "go")
+  TinyDB(Name: "Store")
+}
+var count = 0
+to helper() -> "x"
+${item.topLevel ? item.body : `when Screen1.Initialize {\n  ${item.body}\n}`}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /\n\s+\d+ \| /, item.label);
+        assert.match(err.message, new RegExp(item.body.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')), item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+
+  {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "Label", Text: "x", Txt: "y")
+}
+when Screen1.Initialize {
+  Label.Text = "ok"
+}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(
+          err.message,
+          /Unknown property "Txt" on component type "Label".*Did you mean "Text"\?/
+        );
+        return true;
+      }
+    );
+  }
+});
+
 test('generic any component expressions respect lexical shadowing of component names', async (t) => {
   const { dir, screenDir } = makeProject(t);
   writeFile(

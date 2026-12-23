@@ -15,6 +15,7 @@ const {
   formatXmlCodePoint,
   locLabel,
   DSL_KEYWORDS,
+  suggestionSuffix,
 } = require('./shared');
 const {
   createBuiltins,
@@ -305,6 +306,12 @@ function analyzeProcedure(proc, failAt) {
 
 function emitBlocks(merged, uiInfo, registry, context) {
   const { labelFor, label } = context;
+  const sourceLinesByFile = new Map();
+  for (const module of merged.modules || []) {
+    if (module && module.file && module.ast && Array.isArray(module.ast.sourceLines)) {
+      sourceLinesByFile.set(module.file, module.ast.sourceLines);
+    }
+  }
 
   const globalNames = new Map();
   for (const decl of merged.declOrder) {
@@ -346,7 +353,28 @@ function emitBlocks(merged, uiInfo, registry, context) {
   }
 
   function err(node, message) {
-    fail(nodeLabel(node), node && node.line, node && node.col, message);
+    const line = node && node.line;
+    const lines = node && node.file ? sourceLinesByFile.get(node.file) : null;
+    let contextLine = '';
+    if (lines && line) {
+      const text = String(lines[line - 1] || '').trim();
+      if (text) {
+        contextLine = `\n  ${line} | ${text.slice(0, 160)}`;
+      }
+    }
+    fail(nodeLabel(node), line, node && node.col, `${message}${contextLine}`);
+  }
+
+  function scopeVariableNames(scopes) {
+    const names = new Set();
+    for (const scope of scopes || []) {
+      if (scope && typeof scope.keys === 'function') {
+        for (const name of scope.keys()) {
+          names.add(name);
+        }
+      }
+    }
+    return [...names];
   }
 
   function validateLocalName(name, node) {
@@ -406,7 +434,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     }
     err(
       node,
-      `Unknown variable "${name}" (declare it with top-level "var ${name} = ..." or use a parameter)`
+      `Unknown variable "${name}" (declare it with top-level "var ${name} = ..." or use a parameter)` +
+        suggestionSuffix(name, [
+          ...scopeVariableNames(scopes),
+          ...globalNames.keys(),
+        ])
     );
   }
 
@@ -415,7 +447,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!info) {
       err(
         node,
-        `Unknown component "${name}" (declare it in the screen UI tree before using it in blocks)`
+        `Unknown component "${name}" (declare it in the screen UI tree before using it in blocks)` +
+          suggestionSuffix(name, uiInfo.componentInfo.keys())
       );
     }
     return info;
@@ -427,7 +460,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!prop) {
       err(
         node,
-        `Unknown property "${property}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list properties`
+        `Unknown property "${property}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list properties` +
+          suggestionSuffix(
+            property,
+            (descriptor.blockProperties || []).map((item) => item && item.name).filter(Boolean)
+          )
       );
     }
     const rw = prop.rw || 'read-write';
@@ -451,7 +488,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!event) {
       err(
         node,
-        `Unknown event "${eventName}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list events`
+        `Unknown event "${eventName}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list events` +
+          suggestionSuffix(
+            eventName,
+            (info.descriptor.events || []).map((item) => item && item.name).filter(Boolean)
+          )
       );
     }
     return event;
@@ -462,7 +503,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!method) {
       err(
         node,
-        `Unknown method "${methodName}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list methods`
+        `Unknown method "${methodName}" on component "${info.name}" (type ${info.type}). Run "ai2cli describe ${info.type}" to list methods` +
+          suggestionSuffix(
+            methodName,
+            (info.descriptor.methods || []).map((item) => item && item.name).filter(Boolean)
+          )
       );
     }
     return method;
@@ -479,6 +524,58 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (expected !== actual) {
       err(node, `${what} expects ${expected} argument(s), got ${actual}`);
     }
+  }
+
+  function typeMatches(actual, expected) {
+    return (
+      !expected ||
+      expected === 'any' ||
+      !actual ||
+      actual === 'any' ||
+      actual === expected
+    );
+  }
+
+  function checkExpressionType(node, expected, actual, messagePrefix) {
+    if (typeMatches(actual, expected)) return;
+    err(node, `${messagePrefix} expected type ${expected}, received ${actual}`);
+  }
+
+  function validateGlobalInitializer(decl) {
+    if (!decl || !decl.typeAnnotation) return;
+    checkExpressionType(
+      decl.expr,
+      decl.typeAnnotation,
+      inferType(decl.expr, []),
+      `Global "${decl.name}" initializer`
+    );
+  }
+
+  function validateProcedureCall(proc, node, scopes) {
+    const paramTypes = proc.paramTypes || [];
+    for (let index = 0; index < paramTypes.length; index++) {
+      const expected = paramTypes[index];
+      if (!expected) continue;
+      const arg = node.args && node.args[index];
+      if (!arg) continue;
+      const actual = inferType(arg, scopes);
+      checkExpressionType(
+        arg,
+        expected,
+        actual,
+        `Procedure "${proc.name}" argument "${proc.params[index]}"`
+      );
+    }
+  }
+
+  function validateReturnType(proc, returnExpr, scopes) {
+    if (!proc || !proc.returnType) return;
+    checkExpressionType(
+      returnExpr,
+      proc.returnType,
+      inferType(returnExpr, scopes),
+      `Procedure "${proc.name}" return`
+    );
   }
 
   function makeBlock(type, fields, values, mutation, statements) {
@@ -801,6 +898,9 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (seen.has(name)) return 'any';
     seen.add(name);
     const decl = globalNames.get(name);
+    if (decl && decl.typeAnnotation) {
+      return decl.typeAnnotation;
+    }
     return decl ? inferType(decl.expr, [], seen) : 'any';
   }
 
@@ -955,6 +1055,9 @@ function emitBlocks(merged, uiInfo, registry, context) {
       }
       const proc = procMap.get(node.name);
       if (proc) {
+        if (proc.returnType) {
+          return proc.returnType;
+        }
         const meta = procMeta.get(node.name);
         if (meta && meta.isReturn) {
           const callKey = `proc:${node.name}`;
@@ -1012,6 +1115,9 @@ function emitBlocks(merged, uiInfo, registry, context) {
         if (found && globalNames.has(node.name)) {
           return inferGlobalType(node.name, seen);
         }
+        if (uiInfo.componentInfo.has(node.name)) {
+          return 'component';
+        }
         return 'any';
       }
       case 'let': {
@@ -1037,7 +1143,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!descriptor) {
       err(
         node,
-        `Unknown component type "${typeName}" (see "ai2cli describe" for available components)`
+        `Unknown component type "${typeName}" (see "ai2cli describe" for available components)` +
+          suggestionSuffix(typeName, registry.components.keys())
       );
     }
     return descriptor;
@@ -1048,7 +1155,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!event) {
       err(
         node,
-        `Unknown event "${eventName}" on component type "${typeName}". Run "ai2cli describe ${typeName}" to list events`
+        `Unknown event "${eventName}" on component type "${typeName}". Run "ai2cli describe ${typeName}" to list events` +
+          suggestionSuffix(
+            eventName,
+            (descriptor.events || []).map((item) => item && item.name).filter(Boolean)
+          )
       );
     }
     return event;
@@ -1225,7 +1336,10 @@ function emitBlocks(merged, uiInfo, registry, context) {
   function computeProcedureParamTypes() {
     let current = new Map();
     for (const [name, proc] of procMap) {
-      current.set(name, (proc.params || []).map(() => 'any'));
+      current.set(
+        name,
+        (proc.params || []).map((_, index) => (proc.paramTypes && proc.paramTypes[index]) || 'any')
+      );
     }
     for (let iteration = 0; iteration < 16; iteration++) {
       const callsByProc = new Map();
@@ -1260,6 +1374,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
       for (const [name, proc] of procMap) {
         const calls = callsByProc.get(name) || [];
         const types = (proc.params || []).map((param, index) => {
+          const annotated = proc.paramTypes && proc.paramTypes[index];
+          if (annotated) return annotated;
           const observed = new Set();
           for (const call of calls) {
             const arg = call.args[index];
@@ -1284,7 +1400,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
     if (!descriptor) {
       err(
         node,
-        `Unknown component type "${typeName}" in "any ${typeName}(...)" (see "ai2cli describe" for available components)`
+        `Unknown component type "${typeName}" in "any ${typeName}(...)" (see "ai2cli describe" for available components)` +
+          suggestionSuffix(typeName, registry.components.keys())
       );
     }
     return { name: `any ${typeName}`, type: typeName, descriptor };
@@ -1418,7 +1535,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
       }
       err(
         node,
-        `Unknown component "${node.component}" (declare it in the screen UI tree, or declare a variable for dictionary method calls)`
+        `Unknown component "${node.component}" (declare it in the screen UI tree, or declare a variable for dictionary method calls)` +
+          suggestionSuffix(node.component, [
+            ...uiInfo.componentInfo.keys(),
+            ...scopeVariableNames(scopes),
+          ])
       );
     }
     const builtin = emitBuiltinValue(node.name, node.args, node, scopes);
@@ -1427,13 +1548,18 @@ function emitBlocks(merged, uiInfo, registry, context) {
     }
     const proc = procMap.get(node.name);
     if (!proc) {
-      err(node, `Unknown procedure or builtin "${node.name}"`);
+      err(
+        node,
+        `Unknown procedure or builtin "${node.name}"` +
+          suggestionSuffix(node.name, [...procMap.keys(), ...BUILTIN_NAMES])
+      );
     }
     const meta = procMeta.get(node.name);
     if (!meta.isReturn) {
       err(node, `Procedure "${node.name}" does not return a value; call it as a statement`);
     }
     checkArity((proc.params || []).length, node.args.length, `Procedure "${proc.name}"`, node);
+    validateProcedureCall(proc, node, scopes);
     return makeProcCall(proc, node.args.map((arg) => emitExpr(arg, scopes)), true);
   }
 
@@ -1483,7 +1609,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
       }
       err(
         node,
-        `Unknown component "${node.component}" (declare it in the screen UI tree, or declare a variable for dictionary method calls)`
+        `Unknown component "${node.component}" (declare it in the screen UI tree, or declare a variable for dictionary method calls)` +
+          suggestionSuffix(node.component, [
+            ...uiInfo.componentInfo.keys(),
+            ...scopeVariableNames(scopes),
+          ])
       );
     }
     const builtinStatement = emitBuiltinStatement(node.name, node.args, node, scopes);
@@ -1499,10 +1629,15 @@ function emitBlocks(merged, uiInfo, registry, context) {
     }
     const proc = procMap.get(node.name);
     if (!proc) {
-      err(node, `Unknown procedure or builtin "${node.name}"`);
+      err(
+        node,
+        `Unknown procedure or builtin "${node.name}"` +
+          suggestionSuffix(node.name, [...procMap.keys(), ...BUILTIN_NAMES])
+      );
     }
     const meta = procMeta.get(node.name);
     checkArity((proc.params || []).length, node.args.length, `Procedure "${proc.name}"`, node);
+    validateProcedureCall(proc, node, scopes);
     const callBlock = makeProcCall(
       proc,
       node.args.map((arg) => emitExpr(arg, scopes)),
@@ -1567,7 +1702,12 @@ function emitBlocks(merged, uiInfo, registry, context) {
         }
         err(
           node,
-          `Unknown variable or component "${node.name}" (declare a top-level "var ${node.name} = ..." or a component in the screen UI tree)`
+          `Unknown variable or component "${node.name}" (declare a top-level "var ${node.name} = ..." or a component in the screen UI tree)` +
+            suggestionSuffix(node.name, [
+              ...scopeVariableNames(scopes),
+              ...globalNames.keys(),
+              ...uiInfo.componentInfo.keys(),
+            ])
         );
         break;
       }
@@ -1814,7 +1954,12 @@ function emitBlocks(merged, uiInfo, registry, context) {
             }
             err(
               target,
-              `Unknown variable "${target.name}" (declare it with top-level "var ${target.name} = ..." or use a parameter)`
+              `Unknown variable "${target.name}" (declare it with top-level "var ${target.name} = ..." or use a parameter)` +
+                suggestionSuffix(target.name, [
+                  ...scopeVariableNames(scopes),
+                  ...globalNames.keys(),
+                  ...uiInfo.componentInfo.keys(),
+                ])
             );
           }
           return blockNode('lexical_variable_set', {
@@ -2018,10 +2163,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
     return blocks;
   }
 
-  function emitReturningBody(stmts, scopes, returnExpr) {
+  function emitReturningBody(stmts, scopes, returnExpr, proc) {
     validateLocalDeclarations(stmts, scopes);
     const firstLocal = stmts.findIndex((stmt) => stmt.kind === 'local');
     if (firstLocal === -1) {
+      validateReturnType(proc, returnExpr, scopes);
       const bodyBlocks = stmts.length > 0 ? emitStatementList(stmts, scopes, 0) : [];
       if (bodyBlocks.length === 0) {
         return emitExpr(returnExpr, scopes);
@@ -2041,7 +2187,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
     const inner = emitReturningBody(
       stmts.slice(firstLocal + 1),
       scopes.concat([frame]),
-      returnExpr
+      returnExpr,
+      proc
     );
     const localBlock = makeLocalExpressionBlock(local.name, initBlock, inner);
     if (beforeBlocks.length === 0) {
@@ -2056,6 +2203,12 @@ function emitBlocks(merged, uiInfo, registry, context) {
 
   function emitProcBlock(proc) {
     const meta = procMeta.get(proc.name);
+    if (proc.returnType && !meta.isReturn) {
+      err(
+        proc,
+        `Procedure "${proc.name}" is annotated to return ${proc.returnType} but has no return value`
+      );
+    }
     const mutation = mutationNode(
       {},
       (proc.params || []).map((param) => ({ tag: 'arg', attrs: { name: param } }))
@@ -2074,7 +2227,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
     const statements = [];
     const values = [];
     if (meta.isReturn) {
-      const returnBlock = emitReturningBody(meta.body || [], [scope], meta.returnExpr);
+      const returnBlock = emitReturningBody(meta.body || [], [scope], meta.returnExpr, proc);
       values.push({ name: 'RETURN', block: returnBlock });
     } else {
       const stackBlocks = emitStatementList(meta.body || [], [scope]);
@@ -2150,6 +2303,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
   }
 
   function emitGlobalBlock(decl) {
+    validateGlobalInitializer(decl);
     return blockNode('global_declaration', {
       id: nextId('global'),
       fields: [{ name: 'NAME', value: decl.name }],

@@ -3,7 +3,7 @@
 // SCM (designer form JSON) UI emission.
 
 const { PREFIX, SUFFIX } = require('../scm');
-const { COMPONENT_NAME_RE, fail } = require('./shared');
+const { COMPONENT_NAME_RE, fail, suggestionSuffix } = require('./shared');
 const {
   allowedScmProperties,
   scmPropertyValue,
@@ -219,6 +219,7 @@ function emitScreenUi(screenDecl, context) {
         node.line,
         node.col,
         `Unknown component type "${node.type}". Run "ai2cli describe" to list available components` +
+          suggestionSuffix(node.type, componentsMap.keys()) +
           (registry.externalErrors && registry.externalErrors.length
             ? ` (external component errors: ${registry.externalErrors.join('; ')})`
             : '')
@@ -241,7 +242,8 @@ function emitScreenUi(screenDecl, context) {
           label,
           prop.line,
           prop.col,
-          `Unknown property "${prop.key}" on component type "${node.type}"`
+          `Unknown property "${prop.key}" on component type "${node.type}"` +
+            suggestionSuffix(prop.key, [...allowed])
         );
       }
       props[prop.key] = scmPropertyValue(
@@ -297,7 +299,8 @@ function emitScreenUi(screenDecl, context) {
         label,
         prop.line,
         prop.col,
-        `Unknown property "${prop.key}" on screen (Form)`
+        `Unknown property "${prop.key}" on screen (Form)` +
+          suggestionSuffix(prop.key, [...formAllowed])
       );
     }
     const value = scmPropertyValue(
@@ -371,7 +374,8 @@ function emitScreenUi(screenDecl, context) {
         label,
         reference.line,
         reference.col,
-        `Property "${reference.propName}" on ${reference.ownerType} references unknown component "${reference.value}" (expected type ${reference.expectedTypeName})`
+        `Property "${reference.propName}" on ${reference.ownerType} references unknown component "${reference.value}" (expected type ${reference.expectedTypeName})` +
+          suggestionSuffix(reference.value, componentInfo.keys())
       );
     }
     if (!componentTypeMatches(target.type, reference.expectedTypeName)) {

@@ -5,9 +5,12 @@
 const {
   IDENT_RE,
   SCREEN_RE,
+  TYPE_NAMES,
+  TYPE_NAME_SET,
   normalizeColorHex,
   rgbChannelsToArgbHex,
   fail,
+  suggestionSuffix,
 } = require('./shared');
 const { tokenize } = require('./lexer');
 
@@ -134,11 +137,24 @@ class Parser {
     if (!IDENT_RE.test(name.value)) {
       this.error(name, `Invalid global variable name ${JSON.stringify(name.value)}`);
     }
+    let typeAnnotation = null;
+    if (this.peek().type === ':') {
+      this.consume();
+      this.skipNewlines();
+      typeAnnotation = this.parseTypeAnnotation();
+    }
     this.expect('=');
     this.skipNewlines();
     const expr = this.parseExpression();
     this.expectStatementEnd();
-    return { kind: 'global', name: name.value, expr, line: kw.line, col: kw.col };
+    return {
+      kind: 'global',
+      name: name.value,
+      typeAnnotation,
+      expr,
+      line: kw.line,
+      col: kw.col,
+    };
   }
 
   parseRawTop() {
@@ -198,23 +214,119 @@ class Parser {
     return names;
   }
 
+  parseTypeAnnotation() {
+    const tok = this.expect('IDENT', 'type annotation');
+    if (!TYPE_NAME_SET.has(tok.value)) {
+      this.error(
+        tok,
+        `Unknown type annotation "${tok.value}" (expected one of: ${TYPE_NAMES.join(', ')})` +
+          suggestionSuffix(tok.value, TYPE_NAMES)
+      );
+    }
+    return tok.value;
+  }
+
+  parseTypedNameList(closeType) {
+    const params = [];
+    const seen = new Set();
+    this.skipNewlines();
+    if (this.peek().type === closeType) {
+      return params;
+    }
+    while (true) {
+      const tok = this.expect('IDENT', 'parameter name');
+      if (seen.has(tok.value)) {
+        this.error(tok, `Duplicate parameter name "${tok.value}"`);
+      }
+      seen.add(tok.value);
+      let typeAnnotation = null;
+      if (this.peek().type === ':') {
+        this.consume();
+        this.skipNewlines();
+        typeAnnotation = this.parseTypeAnnotation();
+      }
+      params.push({
+        name: tok.value,
+        typeAnnotation,
+        line: tok.line,
+        col: tok.col,
+      });
+      this.skipNewlines();
+      if (this.peek().type === ',') {
+        this.consume();
+        this.skipNewlines();
+        if (this.peek().type === closeType) {
+          break;
+        }
+        continue;
+      }
+      break;
+    }
+    return params;
+  }
+
   parseProcedure() {
     const kw = this.consume();
     const name = this.expect('IDENT', 'procedure name');
     this.skipNewlines();
     this.expect('(');
-    const params = this.parseNameList(')');
+    const params = this.parseTypedNameList(')');
     this.expect(')');
     this.skipNewlines();
     if (this.peek().type === '->') {
       this.consume();
       this.skipNewlines();
+      const candidate = this.peek();
+      let nextOffset = 1;
+      while (this.peek(nextOffset).type === 'NEWLINE') {
+        nextOffset++;
+      }
+      const afterCandidate = this.peek(nextOffset);
+      if (
+        candidate.type === 'IDENT' &&
+        (afterCandidate.type === '{' || afterCandidate.type === '=>')
+      ) {
+        const returnType = this.parseTypeAnnotation();
+        this.skipNewlines();
+        if (this.peek().type === '=>') {
+          this.consume();
+          this.skipNewlines();
+          const arrowExpr = this.parseExpression();
+          this.expectStatementEnd();
+          return {
+            kind: 'proc',
+            name: name.value,
+            params: params.map((p) => p.name),
+            paramTypes: params.map((p) => p.typeAnnotation),
+            returnType,
+            arrowExpr,
+            body: null,
+            line: kw.line,
+            col: kw.col,
+          };
+        }
+        this.expect('{');
+        const body = this.parseBlockAfterOpen();
+        return {
+          kind: 'proc',
+          name: name.value,
+          params: params.map((p) => p.name),
+          paramTypes: params.map((p) => p.typeAnnotation),
+          returnType,
+          arrowExpr: null,
+          body,
+          line: kw.line,
+          col: kw.col,
+        };
+      }
       const arrowExpr = this.parseExpression();
       this.expectStatementEnd();
       return {
         kind: 'proc',
         name: name.value,
         params: params.map((p) => p.name),
+        paramTypes: params.map((p) => p.typeAnnotation),
+        returnType: null,
         arrowExpr,
         body: null,
         line: kw.line,
@@ -227,6 +339,8 @@ class Parser {
       kind: 'proc',
       name: name.value,
       params: params.map((p) => p.name),
+      paramTypes: params.map((p) => p.typeAnnotation),
+      returnType: null,
       arrowExpr: null,
       body,
       line: kw.line,
@@ -1172,7 +1286,12 @@ class Parser {
 function parseModuleSource(source, label) {
   const tokens = tokenize(source, label);
   const parser = new Parser(tokens, label);
-  return parser.parseProgram();
+  const ast = parser.parseProgram();
+  Object.defineProperty(ast, 'sourceLines', {
+    value: String(source == null ? '' : source).split(/\r?\n/),
+    enumerable: false,
+  });
+  return ast;
 }
 
 module.exports = {

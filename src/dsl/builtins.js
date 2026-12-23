@@ -4,7 +4,7 @@
 // emission context from bky-emitter so they can call back into expression and
 // block construction without introducing a circular module dependency.
 
-const { IDENT_RE } = require('./shared');
+const { IDENT_RE, suggestionSuffix } = require('./shared');
 
   const MATH_SINGLE_OPS = {
     sqrt: 'ROOT',
@@ -747,7 +747,8 @@ function createBuiltins(deps) {
         if (!registry || !registry.components.has(typeName)) {
           err(
             args[0],
-            `Builtin "${name}" references unknown component type ${JSON.stringify(typeName)}`
+            `Builtin "${name}" references unknown component type ${JSON.stringify(typeName)}` +
+              suggestionSuffix(typeName, registry.components.keys())
           );
         }
         return makeBlock(
@@ -763,7 +764,11 @@ function createBuiltins(deps) {
         }
         const procName = requireLiteralString(name, args[0], node, 'the procedure name argument');
         if (!procMap || !procMap.has(procName)) {
-          err(args[0], `Builtin "${name}" references unknown procedure ${JSON.stringify(procName)}`);
+          err(
+            args[0],
+            `Builtin "${name}" references unknown procedure ${JSON.stringify(procName)}` +
+              suggestionSuffix(procName, procMap ? procMap.keys() : [])
+          );
         }
         let useDropdown = false;
         if (args.length === 2) {

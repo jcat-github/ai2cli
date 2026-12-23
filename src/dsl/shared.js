@@ -8,6 +8,8 @@ const BLOCKLY_NS = 'https://developers.google.com/blockly/xml';
 const IDENT_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 const COMPONENT_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 const SCREEN_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
+const TYPE_NAMES = ['text', 'number', 'boolean', 'list', 'dict', 'component', 'any'];
+const TYPE_NAME_SET = new Set(TYPE_NAMES);
 
 // Names that cannot be used as user-defined globals, procedures, or component
 // instance names because they collide with DSL grammar keywords or builtins.
@@ -82,6 +84,74 @@ function locLabel(label, line, col) {
 
 function fail(label, line, col, message) {
   throw new DslError(`${locLabel(label, line, col)}: ${message}`);
+}
+
+function editDistance(left, right) {
+  const a = [...String(left || '')];
+  const b = [...String(right || '')];
+  if (a.length === 0) return b.length;
+  if (b.length === 0) return a.length;
+  const distances = Array.from({ length: a.length + 1 }, () =>
+    new Array(b.length + 1).fill(0)
+  );
+  for (let i = 0; i <= a.length; i++) distances[i][0] = i;
+  for (let j = 0; j <= b.length; j++) distances[0][j] = j;
+  for (let i = 1; i <= a.length; i++) {
+    for (let j = 1; j <= b.length; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      distances[i][j] = Math.min(
+        distances[i - 1][j] + 1,
+        distances[i][j - 1] + 1,
+        distances[i - 1][j - 1] + cost
+      );
+      // Treat an adjacent transposition as one edit so common typos such as
+      // "Lbael" still point at "Label".
+      if (
+        i > 1 &&
+        j > 1 &&
+        a[i - 1] === b[j - 2] &&
+        a[i - 2] === b[j - 1]
+      ) {
+        distances[i][j] = Math.min(distances[i][j], distances[i - 2][j - 2] + 1);
+      }
+    }
+  }
+  return distances[a.length][b.length];
+}
+
+function nearestNames(name, candidates, options = {}) {
+  const wanted = String(name == null ? '' : name);
+  if (!wanted) return [];
+  const maxDistance =
+    options.maxDistance === undefined
+      ? Math.max(1, Math.min(3, Math.floor(wanted.length / 3)))
+      : options.maxDistance;
+  const limit = options.limit === undefined ? 2 : options.limit;
+  const seen = new Set();
+  const ranked = [];
+  for (const candidate of candidates || []) {
+    const value = String(candidate == null ? '' : candidate);
+    if (!value || value === wanted || seen.has(value)) continue;
+    seen.add(value);
+    const distance = editDistance(wanted.toLowerCase(), value.toLowerCase());
+    if (distance <= maxDistance) {
+      ranked.push({ value, distance });
+    }
+  }
+  ranked.sort(
+    (a, b) =>
+      a.distance - b.distance ||
+      a.value.length - b.value.length ||
+      (a.value < b.value ? -1 : a.value > b.value ? 1 : 0)
+  );
+  return ranked.slice(0, limit).map((entry) => entry.value);
+}
+
+function suggestionSuffix(name, candidates, options = {}) {
+  const matches = nearestNames(name, candidates, options);
+  if (matches.length === 0) return '';
+  if (matches.length === 1) return ` Did you mean "${matches[0]}"?`;
+  return ` Did you mean "${matches[0]}" or "${matches[1]}"?`;
 }
 
 // Returns the first code point that cannot appear in XML 1.0 text, or null.
@@ -243,12 +313,17 @@ module.exports = {
   IDENT_RE,
   COMPONENT_NAME_RE,
   SCREEN_RE,
+  TYPE_NAMES,
+  TYPE_NAME_SET,
   DSL_KEYWORDS,
   DslError,
   toPosix,
   makeDisplayPath,
   locLabel,
   fail,
+  editDistance,
+  nearestNames,
+  suggestionSuffix,
   findInvalidXmlChar,
   formatXmlCodePoint,
   stampFileLabels,

@@ -148,22 +148,27 @@ companion modules), separated by newlines or `;`.
 
 ```ai2
 var count = 0
-var items = [1, 2, 3]
+var items: list = [1, 2, 3]
 
 to reset() {
   count = 0
   refresh()
 }
 
-to add(a, b) -> a + b
+to add(a: number, b: number) -> number => a + b
 
-to compute(x) {
+to compute(x: number) -> number {
   local temp = x + 1
   return let y = temp * 2 in y + 1
 }
 ```
 
-- `var name = expression` declares a global.
+- `var name = expression` declares a global; `var name: type = expression`
+  optionally annotates it. Procedure parameters and returns accept the same
+  optional types: `text`, `number`, `boolean`, `list`, `dict`, `component`,
+  and `any`.
+- Use `to name(params) -> type { ... }` for a block body and
+  `to name(params) -> type => expression` for an expression body.
 - Procedure parameters, event parameters, and loop variables are lexical
   locals; globals need the `global ` prefix in generated blocks.
 - `local name = expression` declares a local for the rest of the current block
