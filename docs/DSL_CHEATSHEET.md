@@ -123,14 +123,15 @@ screen Screen1(
 
 ### Width and Height
 
-`Width`/`Height` accept integers only:
+`Width`/`Height` accept raw integers or helpers:
 
 - positive integer: fixed size
-- `-1`: wrap content
-- `-2`: fill parent
-- `-1000 - P`: `P%` (`P = 0..100`)
+- `-1` / `wrap`: wrap content
+- `-2` / `fill`: fill parent
+- `-1000 - P` / `percent(P)`: `P%` (`P = 0..100`, integer literal)
 
 Non-integers, out-of-range values, and quoted keywords are compile errors.
+Helpers work in UI properties and literal logic assignments.
 `WidthPercent`/`HeightPercent` are not layout DSL properties.
 
 ### Colors
@@ -178,7 +179,8 @@ to compute(x: number) -> number {
   in the same block, names that shadow keywords or builtins, and names that
   collide with same-scope parameters or loop variables are compile errors.
 - A block-bodied procedure with a final `return expr` emits a returning
-  procedure. Earlier or nested returns are compile errors.
+  procedure. Earlier or nested returns are compile errors (YAIL has no
+  early-return block; branch returns are not lowered to `controls_choose`).
 
 ### Events
 
@@ -222,8 +224,10 @@ allComponents("Button")
 ```
 
 Use `ai2cli describe <Component> --dsl` for exact property, event, method,
-and parameter names. Positional method arguments are the current form; named
-arguments are not part of Phase 1.
+and parameter names. Component method calls accept positional, named, or mixed
+arguments with the positional prefix first:
+`call TinyDB1.StoreValue(tag: "key", valueToStore: value)`. Unknown, duplicate,
+or missing names are compile errors; non-component calls stay positional.
 
 ### Expressions and builtins
 

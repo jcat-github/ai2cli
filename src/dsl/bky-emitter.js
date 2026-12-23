@@ -526,6 +526,72 @@ function emitBlocks(merged, uiInfo, registry, context) {
     }
   }
 
+  function resolveMethodArgs(method, args, what, node) {
+    const params = method.params || [];
+    const hasNamed = (args || []).some((arg) => arg && arg.kind === 'namedArg');
+    if (!hasNamed) {
+      checkArity(params.length, (args || []).length, what, node);
+      return args || [];
+    }
+    const result = new Array(params.length);
+    const paramNames = params.map((param) => (param && param.name) || '').filter(Boolean);
+    let sawNamed = false;
+    let positionalCount = 0;
+    (args || []).forEach((arg, index) => {
+      if (arg && arg.kind === 'namedArg') {
+        sawNamed = true;
+        const paramIndex = params.findIndex(
+          (param) => param && param.name === arg.name
+        );
+        if (paramIndex === -1) {
+          err(
+            arg,
+            `Unknown argument "${arg.name}" for ${what} (expected: ${paramNames.join(
+              ', '
+            ) || 'no arguments'})` + suggestionSuffix(arg.name, paramNames)
+          );
+        }
+        if (result[paramIndex]) {
+          if (paramIndex < positionalCount) {
+            err(
+              arg,
+              `Argument "${arg.name}" is already provided positionally for ${what}`
+            );
+          }
+          err(arg, `Duplicate argument "${arg.name}" for ${what}`);
+        }
+        result[paramIndex] = arg.expr;
+        return;
+      }
+      if (sawNamed) {
+        err(
+          arg,
+          `Positional arguments cannot follow named arguments for ${what}; pass positional arguments first`
+        );
+      }
+      if (index >= params.length) {
+        checkArity(params.length, args.length, what, node);
+      }
+      result[index] = arg;
+      positionalCount++;
+    });
+    const missing = paramNames.filter((_, index) => !result[index]);
+    if (missing.length > 0) {
+      err(node, `Missing required argument(s) for ${what}: ${missing.join(', ')}`);
+    }
+    return result;
+  }
+
+  function rejectNamedArgs(args, what, node) {
+    const named = (args || []).find((arg) => arg && arg.kind === 'namedArg');
+    if (named) {
+      err(
+        named,
+        `Named arguments are only supported for component method calls; ${what} uses positional arguments`
+      );
+    }
+  }
+
   function typeMatches(actual, expected) {
     return (
       !expected ||
@@ -698,8 +764,57 @@ function emitBlocks(merged, uiInfo, registry, context) {
     return prop && prop.type;
   }
 
+  function dimensionHelperValue(valueNode, scopes) {
+    if (!valueNode) return null;
+    if (
+      valueNode.kind === 'var' &&
+      (valueNode.name === 'fill' || valueNode.name === 'wrap')
+    ) {
+      if (lookupVar(valueNode.name, scopes) || uiInfo.componentInfo.has(valueNode.name)) {
+        return null;
+      }
+      return valueNode.name === 'fill' ? -2 : -1;
+    }
+    if (
+      valueNode.kind === 'call' &&
+      valueNode.target === 'proc' &&
+      valueNode.name === 'percent'
+    ) {
+      if (procMap.has('percent')) {
+        return null;
+      }
+      const args = valueNode.args || [];
+      if (args.length !== 1) {
+        err(valueNode, `percent(P) expects 1 argument, got ${args.length}`);
+      }
+      const arg = args[0];
+      const percentage = literalNumberValue(arg);
+      if (
+        arg.kind === 'namedArg' ||
+        percentage === null ||
+        !Number.isInteger(percentage) ||
+        percentage < 0 ||
+        percentage > 100
+      ) {
+        err(arg || valueNode, 'percent(P) requires an integer percentage from 0 to 100');
+      }
+      return -1000 - percentage;
+    }
+    return null;
+  }
+
   function emitPropertyValue(descriptor, property, valueNode, scopes, node) {
     const colorProperty = isColorProperty(descriptor, property);
+    if (property === 'Width' || property === 'Height') {
+      const helperValue = dimensionHelperValue(valueNode, scopes);
+      if (helperValue !== null) {
+        const dimensionError = dimensionValueError(property, helperValue);
+        if (dimensionError) {
+          err(valueNode || node, dimensionError);
+        }
+        return numberBlock(helperValue);
+      }
+    }
     if (colorProperty && valueNode.kind === 'literal' && valueNode.lit === 'string') {
       const hex = parseColorString(valueNode.value);
       if (!hex) {
@@ -1256,6 +1371,9 @@ function emitBlocks(merged, uiInfo, registry, context) {
         if (node.genericType) walkExprForCalls(node.componentExpr, scopes, onCall);
         for (const arg of node.args || []) walkExprForCalls(arg, scopes, onCall);
         return;
+      case 'namedArg':
+        walkExprForCalls(node.expr, scopes, onCall);
+        return;
       default:
         return;
     }
@@ -1493,14 +1611,14 @@ function emitBlocks(merged, uiInfo, registry, context) {
             `Method "${node.method}" on any ${node.genericType} does not return a value; call it as a statement`
           );
         }
-        checkArity(
-          (method.params || []).length,
-          node.args.length,
+        const resolvedArgs = resolveMethodArgs(
+          method,
+          node.args,
           `Method "${node.method}" on any ${node.genericType}`,
           node
         );
         const compBlock = makeGenericComponentValue(node.genericType, node.componentExpr, scopes, node);
-        const argsNodes = node.args.map((arg) => emitExpr(arg, scopes));
+        const argsNodes = resolvedArgs.map((arg) => emitExpr(arg, scopes));
         return makeGenericMethodBlock(node.genericType, method, compBlock, argsNodes);
       }
       const info = uiInfo.componentInfo.get(node.component);
@@ -1512,17 +1630,18 @@ function emitBlocks(merged, uiInfo, registry, context) {
             `Method "${node.method}" on "${info.name}" does not return a value; call it as a statement`
           );
         }
-        checkArity(
-          (method.params || []).length,
-          node.args.length,
+        const resolvedArgs = resolveMethodArgs(
+          method,
+          node.args,
           `Method "${node.method}" on "${info.name}"`,
           node
         );
-        const argsNodes = node.args.map((arg) => emitExpr(arg, scopes));
+        const argsNodes = resolvedArgs.map((arg) => emitExpr(arg, scopes));
         return makeComponentMethod(info, method, argsNodes, true);
       }
       if (DICT_VALUE_METHODS.has(node.method) || DICT_STATEMENT_METHODS.has(node.method)) {
         if (lookupVar(node.component, scopes)) {
+          rejectNamedArgs(node.args, `Dictionary ".${node.method}"`, node);
           const varNode = {
             kind: 'var',
             name: node.component,
@@ -1571,32 +1690,33 @@ function emitBlocks(merged, uiInfo, registry, context) {
       if (node.genericType) {
         const info = makeGenericTypeInfo(node.genericType, node);
         const method = findMethod(info, node.method, node);
-        checkArity(
-          (method.params || []).length,
-          node.args.length,
+        const resolvedArgs = resolveMethodArgs(
+          method,
+          node.args,
           `Method "${node.method}" on any ${node.genericType}`,
           node
         );
         const compBlock = makeGenericComponentValue(node.genericType, node.componentExpr, scopes, node);
-        const argsNodes = node.args.map((arg) => emitExpr(arg, scopes));
+        const argsNodes = resolvedArgs.map((arg) => emitExpr(arg, scopes));
         const block = makeGenericMethodBlock(node.genericType, method, compBlock, argsNodes);
         return methodReturns(method) ? wrapEvalButIgnore(block) : block;
       }
       const info = uiInfo.componentInfo.get(node.component);
       if (info) {
         const method = findMethod(info, node.method, node);
-        checkArity(
-          (method.params || []).length,
-          node.args.length,
+        const resolvedArgs = resolveMethodArgs(
+          method,
+          node.args,
           `Method "${node.method}" on "${info.name}"`,
           node
         );
-        const argsNodes = node.args.map((arg) => emitExpr(arg, scopes));
+        const argsNodes = resolvedArgs.map((arg) => emitExpr(arg, scopes));
         const block = makeComponentMethod(info, method, argsNodes, false);
         return methodReturns(method) ? wrapEvalButIgnore(block) : block;
       }
       if (DICT_VALUE_METHODS.has(node.method) || DICT_STATEMENT_METHODS.has(node.method)) {
         if (lookupVar(node.component, scopes)) {
+          rejectNamedArgs(node.args, `Dictionary ".${node.method}"`, node);
           const varNode = {
             kind: 'var',
             name: node.component,

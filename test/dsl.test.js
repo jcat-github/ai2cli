@@ -1833,6 +1833,283 @@ when Screen1.Initialize {
   }
 });
 
+test('supports positional, named, mixed, and generic component method arguments', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+  TinyDB(Name: "Store")
+}
+when Screen1.Initialize {
+  call Store.StoreValue("k0", 0)
+  call Store.StoreValue(tag: "k1", valueToStore: 1)
+  call Store.StoreValue("k2", valueToStore: 2)
+  call Store.StoreValue(valueToStore: 3, tag: "k3")
+  L.Text = join(call Store.GetValue(tag: "key", valueIfTagNotThere: "default"))
+  call any TinyDB(Store).StoreValue(tag: "k4", valueToStore: 4)
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  const componentMethods = (bky.match(/type="component_method"/g) || []).length;
+  assert.equal(componentMethods, 6);
+  for (const [tag, value] of [
+    ['k1', '1'],
+    ['k2', '2'],
+    ['k3', '3'],
+    ['k4', '4'],
+  ]) {
+    assert.match(
+      bky,
+      new RegExp(
+        `<value name="ARG0">\\s*<block type="text"[^>]*>\\s*<field name="TEXT">${tag}</field>[\\s\\S]*?` +
+          `<value name="ARG1">\\s*<block type="math_number"[^>]*>\\s*<field name="NUM">${value}</field>`
+      ),
+      `named/mixed argument ${tag} should bind ARG0/ARG1 in descriptor order`
+    );
+  }
+  assert.match(
+    bky,
+    /<value name="ARG0">\s*<block type="text"[^>]*>\s*<field name="TEXT">key<\/field>[\s\S]*?<value name="ARG1">\s*<block type="text"[^>]*>\s*<field name="TEXT">default<\/field>/
+  );
+});
+
+test('rejects invalid named component method arguments clearly', async (t) => {
+  const cases = [
+    {
+      label: 'unknown named argument',
+      body: 'call Store.StoreValue(taag: "k", valueToStore: 1)',
+      pattern: /Unknown argument "taag" for Method "StoreValue" on "Store".*Did you mean "tag"\?/,
+    },
+    {
+      label: 'duplicate named argument',
+      body: 'call Store.StoreValue(tag: "a", tag: "b", valueToStore: 1)',
+      pattern: /Duplicate argument "tag" for Method "StoreValue" on "Store"/,
+    },
+    {
+      label: 'missing required named argument',
+      body: 'call Store.StoreValue(tag: "a")',
+      pattern: /Missing required argument\(s\) for Method "StoreValue" on "Store": valueToStore/,
+    },
+    {
+      label: 'positional after named',
+      body: 'call Store.StoreValue(tag: "a", 1)',
+      pattern: /Positional arguments cannot follow named arguments for Method "StoreValue" on "Store"/,
+    },
+    {
+      label: 'named duplicates positional prefix',
+      body: 'call Store.StoreValue("a", tag: "b", valueToStore: 1)',
+      pattern: /Argument "tag" is already provided positionally for Method "StoreValue" on "Store"/,
+    },
+    {
+      label: 'named arguments on dictionary method',
+      body: 'd.set(key: "a", value: 1)',
+      pattern: /Named arguments are only supported for component method calls; Dictionary "\.set" uses positional arguments/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+  TinyDB(Name: "Store")
+}
+var d = dict{}
+when Screen1.Initialize {
+  ${item.body}
+}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() { Label(Name: "L", Text: "") }
+to bump(x) -> x + 1
+when Screen1.Initialize {
+  L.Text = join(bump(x: 1))
+}
+`
+  );
+  await assert.rejects(
+    () => compileTarget(dir),
+    /Named arguments are only supported for component method calls/
+  );
+});
+
+test('emits fill, wrap, and percent dimension helpers in UI and logic', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  VerticalArrangement(Name: "Root", Width: fill, Height: wrap) {
+    Label(Name: "A", Text: "a", Width: percent(50), Height: percent(100))
+    Button(Name: "B", Text: "b", Width: fill, Height: 52)
+  }
+}
+when Screen1.Initialize {
+  A.Width = fill
+  A.Height = wrap
+  A.Width = percent(25)
+  A.Height = percent(100)
+  B.Width = percent(0)
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const parsed = parseScm(fs.readFileSync(path.join(screenDir, 'Screen1.scm'), 'utf8'));
+  const components = collectComponents(parsed.formObject.Properties);
+  const byName = new Map(components.map((component) => [component.$Name, component]));
+  assert.equal(byName.get('Root').Width, '-2');
+  assert.equal(byName.get('Root').Height, '-1');
+  assert.equal(byName.get('A').Width, '-1050');
+  assert.equal(byName.get('A').Height, '-1100');
+  assert.equal(byName.get('B').Width, '-2');
+  assert.equal(byName.get('B').Height, '52');
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  for (const value of ['-2', '-1', '-1025', '-1100', '-1000']) {
+    assert.ok(
+      bky.includes(`<field name="NUM">${value}</field>`),
+      `logic assignment should emit math_number ${value}`
+    );
+  }
+});
+
+test('preserves variable and procedure names that overlap dimension helpers', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+}
+var fill = 12
+to percent(p) -> p
+when Screen1.Initialize {
+  L.Width = fill
+  L.Height = percent(25)
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  assert.match(bky, /<field name="VAR">global fill<\/field>/);
+  assert.match(bky, /<field name="PROCNAME">percent<\/field>/);
+  assert.equal(bky.includes('<field name="NUM">-1025</field>'), false);
+});
+
+test('rejects invalid dimension helper values', async (t) => {
+  const uiCases = [
+    {
+      label: 'UI percentage over 100',
+      dsl: 'screen Screen1() { Label(Name: "L", Text: "", Width: percent(101)) }',
+      pattern: /percent\(P\) requires an integer percentage from 0 to 100/,
+    },
+    {
+      label: 'UI fractional percentage',
+      dsl: 'screen Screen1() { Label(Name: "L", Text: "", Width: percent(50.5)) }',
+      pattern: /percent\(P\) requires an integer percentage from 0 to 100/,
+    },
+    {
+      label: 'UI helper on non-dimension property',
+      dsl: 'screen Screen1() { Label(Name: "L", Text: fill) }',
+      pattern: /Expected a string, number, boolean, or color literal/,
+    },
+  ];
+  for (const item of uiCases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(screenDir, 'Screen1.ai2', item.dsl);
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+  const logicCases = [
+    {
+      label: 'logic percentage over 100',
+      body: 'L.Width = percent(101)',
+    },
+    {
+      label: 'logic non-literal percentage',
+      body: 'L.Width = percent(50 + 1)',
+    },
+  ];
+  for (const item of logicCases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "") }
+when Screen1.Initialize {
+  ${item.body}
+}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(
+          err.message,
+          /percent\(P\) requires an integer percentage from 0 to 100/,
+          item.label
+        );
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('keeps returns inside structured if branches rejected', async (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() { Label(Name: "L", Text: "") }
+to classify(x) {
+  if x > 0 {
+    return 1
+  } else {
+    return 0
+  }
+}
+`
+  );
+  await assert.rejects(
+    () => compileTarget(dir),
+    /return inside control flow is not supported; place return as the final statement of procedure "classify"/
+  );
+});
+
 test('generic any component expressions respect lexical shadowing of component names', async (t) => {
   const { dir, screenDir } = makeProject(t);
   writeFile(

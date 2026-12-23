@@ -416,7 +416,7 @@ class Parser {
       this.skipNewlines();
       this.expect(':');
       this.skipNewlines();
-      const value = this.parseUiValue();
+      const value = this.parseUiValue(keyTok.value);
       props.push({
         key: keyTok.value,
         value,
@@ -437,8 +437,38 @@ class Parser {
     return props;
   }
 
-  parseUiValue() {
+  parseUiValue(propertyName = null) {
     const tok = this.peek();
+    const isDimensionProperty = propertyName === 'Width' || propertyName === 'Height';
+    if (
+      isDimensionProperty &&
+      tok.type === 'IDENT' &&
+      (tok.value === 'fill' || tok.value === 'wrap')
+    ) {
+      this.consume();
+      return { kind: 'number', value: tok.value === 'fill' ? '-2' : '-1' };
+    }
+    if (
+      isDimensionProperty &&
+      tok.type === 'IDENT' &&
+      tok.value === 'percent' &&
+      this.peek(1).type === '('
+    ) {
+      this.consume();
+      this.consume();
+      this.skipNewlines();
+      const num = this.expect('NUMBER', 'percentage value');
+      this.skipNewlines();
+      this.expect(')');
+      if (!/^\d+$/.test(num.value)) {
+        this.error(num, 'percent(P) requires an integer percentage from 0 to 100');
+      }
+      const percentage = Number(num.value);
+      if (!Number.isInteger(percentage) || percentage < 0 || percentage > 100) {
+        this.error(num, 'percent(P) requires an integer percentage from 0 to 100');
+      }
+      return { kind: 'number', value: String(-1000 - percentage) };
+    }
     if (tok.type === 'STRING') {
       this.consume();
       return { kind: 'string', value: tok.value };
@@ -919,7 +949,8 @@ class Parser {
     return left;
   }
 
-  parseArgs() {
+  parseArgs(options = {}) {
+    const allowNamed = Boolean(options.allowNamed);
     this.expect('(');
     this.parenDepth++;
     this.skipNewlines();
@@ -927,7 +958,27 @@ class Parser {
     if (this.peek().type !== ')') {
       while (true) {
         this.skipNewlines();
-        args.push(this.parseExpression());
+        const tok = this.peek();
+        if (tok.type === 'IDENT' && this.peek(1).type === ':') {
+          if (!allowNamed) {
+            this.error(
+              tok,
+              'Named arguments are only supported for component method calls'
+            );
+          }
+          this.consume();
+          this.expect(':');
+          this.skipNewlines();
+          args.push({
+            kind: 'namedArg',
+            name: tok.value,
+            expr: this.parseExpression(),
+            line: tok.line,
+            col: tok.col,
+          });
+        } else {
+          args.push(this.parseExpression());
+        }
         this.skipNewlines();
         if (this.peek().type === ',') {
           this.consume();
@@ -1062,7 +1113,7 @@ class Parser {
           const anyNode = this.parseAnyAtom();
           this.expect('.');
           const method = this.expect('IDENT', 'method name');
-          const args = this.parseArgs();
+          const args = this.parseArgs({ allowNamed: true });
           return this.parsePostfix({
             kind: 'call',
             target: 'component',
@@ -1088,7 +1139,7 @@ class Parser {
         }
         this.expect('.');
         const method = this.expect('IDENT', 'method name');
-        const args = this.parseArgs();
+        const args = this.parseArgs({ allowNamed: true });
         return this.parsePostfix({
           kind: 'call',
           target: 'component',
@@ -1210,7 +1261,7 @@ class Parser {
         const dot = this.consume();
         const member = this.expect('IDENT', 'property or method name');
         const isCall = this.peek().type === '(';
-        const args = isCall ? this.parseArgs() : null;
+        const args = isCall ? this.parseArgs({ allowNamed: true }) : null;
         if (current.kind === 'anyComponent') {
           if (isCall) {
             current = {

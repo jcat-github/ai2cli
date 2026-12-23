@@ -228,21 +228,21 @@ UI property validation is descriptor-driven:
 ### Width and Height dimensions
 
 `Width` and `Height` are numeric layout properties on visible components. Use
-raw integer values; quoted keywords such as `"fill"` and `"92%"` are not
-supported.
+raw integer values or the named helpers `fill`, `wrap`, and `percent(P)`.
+Quoted keywords such as `"fill"` and `"92%"` are not supported.
 
 | Value | Meaning |
 | --- | --- |
 | Positive integer | Fixed dimension, in responsive units (dp-like under `Sizing: "Responsive"`) |
-| `-1` | Automatic / wrap content |
-| `-2` | Fill parent |
-| `-1000 - P` | `P%` of the screen width/height, where `P` is `0..100` (for example `-1050` = 50%, `-1092` = 92%) |
+| `-1` or `wrap` | Automatic / wrap content |
+| `-2` or `fill` | Fill parent |
+| `-1000 - P` or `percent(P)` | `P%` of the screen width/height, where `P` is an integer `0..100` (for example `-1050` or `percent(50)` = 50%, `-1092` = 92%) |
 
 ```ai2
 screen Screen1() {
-  VerticalScrollArrangement(Name: "Root", Width: -2, Height: -2) {
-    VerticalArrangement(Name: "Content", Width: -1092, Height: -1) {
-      Label(Name: "Title", Text: "Hello", Width: -2)
+  VerticalScrollArrangement(Name: "Root", Width: fill, Height: fill) {
+    VerticalArrangement(Name: "Content", Width: percent(92), Height: wrap) {
+      Label(Name: "Title", Text: "Hello", Width: fill)
       Button(Name: "Next", Text: "Next", Width: -2, Height: 52)
     }
   }
@@ -252,6 +252,11 @@ screen Screen1() {
 Validation rejects non-integers, `0`, negative values outside `-1000..-1100`
 such as `-3` or `-999`, and values beyond `-1100`. Percentages are
 screen-relative, not parent-relative; use `-2` to fill the immediate parent.
+The helpers are accepted both in UI properties and in literal logic
+assignments such as `Label1.Width = percent(50)`. `percent(P)` requires an
+integer literal `0..100`. Dimension helper names do not shadow user variables
+or procedures: if a variable named `fill`/`wrap` is in scope, or a procedure
+named `percent` exists, normal variable/procedure resolution is preserved.
 Use `Width`/`Height`, not `WidthPercent`/`HeightPercent` (those are write-only
 block properties and are not valid layout DSL properties). The same rules are
 enforced for literal `Component.Width = ...` / `Component.Height = ...`
@@ -494,6 +499,14 @@ Ball1.CollidingWith(Ball2)                  // Ball2 is component_component_bloc
 - `call Component.Method(args)` (or `Component.Method(args)`) emits
   `component_method`. Methods with a `returnType` are value expressions; methods
   without one are statements.
+- Method arguments may be positional, named by descriptor parameter name, or
+  mixed with the positional prefix first:
+  `call TinyDB1.StoreValue(tag: "key", valueToStore: value)` or
+  `call TinyDB1.StoreValue("key", valueToStore: value)`. Named arguments are
+  reordered to descriptor parameter order in the emitted `ARG0`/`ARG1` inputs.
+  Unknown, duplicate, missing required, and positional-after-named arguments are
+  compile errors. Named arguments are only supported for component methods; use
+  positional arguments for procedures, builtins, and dictionary methods.
 - A value-returning component method or procedure call used in statement position
   is wrapped in `controls_eval_but_ignore` so the `.bky` is valid statement XML.
 - A void method/procedure used inside a value expression is rejected at compile
@@ -772,6 +785,14 @@ break
 - `break` emits `controls_break`; it is terminal within its statement list and
   only valid inside a loop body.
 - `return expr` is supported only as the final statement of a procedure body.
+  Returns inside structured `if`/`else` branches or loops remain compile
+  errors: App Inventor's `procedures_defreturn` exposes a single `RETURN` value
+  input (`controls_do_then_return` lowers to a YAIL `begin` expression), and
+  Blockly/YAIL has no early-return statement block. Lowering branch returns
+  would require rewriting control flow and side effects into `controls_choose`
+  expressions; equivalence for arbitrary branches, loops, and locals cannot be
+  proven from the available block semantics, so the final-return rule stays
+  the supported path.
 
 ### `raw_xml` escape hatch
 
