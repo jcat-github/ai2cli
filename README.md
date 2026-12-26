@@ -172,10 +172,14 @@ theme=Classic
 ```
 
 - `main` is the qualified main form name; the `.scm` filename stem and `$Name` must match.
-- `init` derives `YaVersion`, Form `$Version`, and UUIDs from vendored upstream metadata and runs
-  `validate` before exiting.
+- `init` derives Form `$Version` and UUIDs from vendored upstream metadata, emits the
+  hosted-compatible `YaVersion` (currently `239`), and runs `validate` before exiting. Use
+  `--ya-version <n>` to target another version up to the vendored metadata version.
 - `add-screen` derives the package directory from `main=...` and writes matching `.scm`/`.bky`
   files.
+- Generated `.scm` files default to the hosted App Inventor `YaVersion` (`239`) because the
+  hosted service warns when a project is newer than its current version. `compile`, `init`, and
+  `add-screen` accept `--ya-version <n>` when targeting a different App Inventor deployment.
 - `add-asset` copies a regular file under `assets/` using a safe `aapt2`-compatible filename (no
   spaces, path separators, `..`, or leading dots).
 - `add-extension` safely unpacks a `.aix` archive into `assets/external_comps/<package>/` after
@@ -190,6 +194,7 @@ theme=Classic
 | `ai2cli add-screen <ScreenName> --root <project>` | Add a screen using the project's package path |
 | `ai2cli add-asset <file> --root <project> [--name <targetName>]` | Add an asset safely under `assets/` |
 | `ai2cli add-extension <file.aix> --root <project>` | Safely install an external component package |
+| `ai2cli fmt <project-dir \| file.ai2> [--check]` | Format `.ai2` sources canonically; `--check` reports drift without writing |
 | `ai2cli tree <project-dir \| .scm \| .ai2>` (alias `inspect`) | Print component hierarchy and top-level block summary (`--summary`, `--screen`, `--depth`, `--no-props`, `--json`) |
 | `ai2cli validate <project-dir \| .scm \| .ai2>` (alias `check`) | Static checks plus dry-run YAIL generation (`--strict`, `--json`, `--quiet`) |
 | `ai2cli lint <project-dir \| .scm \| .ai2> [--strict] [--json]` | Fast offline semantic checks (logic, layout, dead code) (`--quiet`) |
@@ -217,8 +222,9 @@ Use `--screen <name>` to choose a non-main screen for a project directory.
 
 Read-only commands (`validate`, `lint`, `tree`/`inspect`, and `describe`) compile a direct
 `.ai2` target in memory (or in a temporary directory for the YAIL dry-run) and never modify the
-project. `compile` and `preview` write the generated canonical `.scm`/`.bky` files next to the
-`.ai2` sources.
+project. `fmt --check` parses and formats in memory without writing. `compile` and `preview`
+write the generated canonical `.scm`/`.bky` files next to the `.ai2` sources. `fmt` rewrites only
+`.ai2` source files and never changes generated `.scm`/`.bky` files.
 
 ## Inspect and validate
 
@@ -435,10 +441,23 @@ assets and loading extension packages first if needed), and updates `screen`/`fo
 screens return `404`.
 
 `GET /preview/state` keeps its full shape by default. Use `?compact=1` for
-`screen`, `revision`, `companion.connected`, `companion.lastError`, `lastPush`, and
+`screen`, `revision`, `companion.connected`, `companion.lastError`, `companion.pollHealthy`,
+`companion.lastPollAt`, `companion.lastPollError`, `companion.lastEventAt`, `lastPush`, and
 `generationError` without asset/watcher/server payloads, or `?fields=screen,revision,...` to
 select dot-path fields. The same projections work on `/preview/poll` and `/preview/events`
 (where `stateSeq` is included so polling/SSE remains usable).
+
+`companion.pollHealthy`, `companion.lastPollAt`, `companion.lastPollError`, and
+`companion.lastEventAt` report `/_values` long-poll health separately from `companion.connected`
+(which remains push/session reachability). A slow or dead poll endpoint turns `pollHealthy`
+false with a `lastPollError` and recovers when the next poll succeeds, without adding default
+log noise. Stopping the bridge aborts an in-flight `/_values` request so shutdown does not wait
+for the full 15-second poll timeout.
+
+If the Companion re-registers for WebRTC while a legacy target is connected, the bridge stops
+polling that target, marks it disconnected with a "WebRTC selected; Legacy required" reason, and
+pauses pushes until a legacy registration or bridge restart. Sequence-mismatch recovery resets
+only the sequence and macro preamble, so unchanged assets are not re-uploaded.
 
 Companion `/_values` return values `pushScreen` (with `screen`) and `popScreen` are also
 monitored: the bridge follows the screen stack, switches the active screen, and pushes that
