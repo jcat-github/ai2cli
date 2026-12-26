@@ -1251,6 +1251,8 @@ async function runReal(options, ctx, evidence) {
       log: bridgeLog,
     });
 
+    await bridge.start();
+
     prompt(
       `Real-device mode against ${options.companionUrl} ` +
         `(${legacy ? 'LAN Legacy / non-secure' : 'USB direct / secure'}).`
