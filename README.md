@@ -576,3 +576,5 @@ Current limits:
 are Apache-2.0 (see [`vendor/appinventor/LICENSE`](vendor/appinventor/LICENSE) and
 [`vendor/UPSTREAM.md`](vendor/UPSTREAM.md)). The MIT AI2 Companion APK, MIT branding, and the
 non-public Test-in-Web runtime are not redistributed by this package.
+
+[![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)
