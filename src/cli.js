@@ -16,6 +16,7 @@ const { initProject, addScreen, addAsset } = require('./scaffold');
 const { inspectTarget, runDoctor } = require('./inspect');
 const { addExtension, loadExternalComponents, findProjectRootForScm } = require('./extensions');
 const { compileTarget } = require('./dsl');
+const { formatTarget } = require('./dsl/formatter');
 
 const VERSION = require('../package.json').version;
 const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'vendor']);
@@ -30,6 +31,7 @@ function usage() {
     '  ai2cli add-asset <file> --root <project> [--name <targetName>]',
     '  ai2cli add-extension <file.aix> --root <project>',
     '  ai2cli compile <project-dir | file.ai2> [options]  (compile .ai2 DSL to .scm/.bky)',
+    '  ai2cli fmt <project-dir | file.ai2> [--check]       (format .ai2 DSL canonically)',
     '  ai2cli tree <project-dir | .scm | .ai2> [options]  (alias: inspect)',
     '  ai2cli doctor [options]                           (read-only environment check)',
     '  ai2cli generate-yail <target> [options]',
@@ -55,6 +57,8 @@ function usage() {
     '  --bky <path>        Blocks file (default: sibling .bky of the .scm)',
     '  --package <name>    Package/qualified form name for define-form',
     '                      (default: "main" from youngandroidproject/project.properties)',
+    '  --ya-version <n>    Target App Inventor YaVersion for generated .scm files',
+    '                      (default: 239, matching hosted App Inventor)',
     '  --name <name>       AppName for init, or target filename for add-asset',
     '  --out <path>        Output path: .yail for generate-yail (default: sibling .yail);',
     '                      .aia for export (default: <project-dir>.aia); extracted project',
@@ -117,6 +121,7 @@ Create a new App Inventor project in a new or empty directory, then validate it.
 Options:
   --name <name>       AppName (required)
   --package <name>    Java package identifier (default: com.example.<sanitized-name>)
+  --ya-version <n>    Target App Inventor YaVersion (default: 239)
   -h, --help          Show this help`,
   'add-screen': `Usage: ai2cli add-screen <ScreenName> --root <project>
 
@@ -124,6 +129,7 @@ Add a screen to an existing project using its package path.
 
 Options:
   --root <dir>        Project directory (required)
+  --ya-version <n>    Target App Inventor YaVersion (default: 239)
   -h, --help          Show this help`,
   'add-asset': `Usage: ai2cli add-asset <file> --root <project> [--name <targetName>]
 
@@ -147,8 +153,16 @@ Compile .ai2 DSL modules to canonical .scm/.bky files, then validate and lint.
 Options:
   --strict            Fail on lint warnings
   --package <name>    Package/qualified form name override
+  --ya-version <n>    Target App Inventor YaVersion (default: 239)
   --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
   --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  fmt: `Usage: ai2cli fmt <project-dir | file.ai2> [--check]
+
+Format .ai2 DSL modules with deterministic layout and logic formatting.
+
+Options:
+  --check             Report files that need formatting without writing
   -h, --help          Show this help`,
   tree: `Usage: ai2cli tree <project-dir | .scm | .ai2> [options]  (alias: inspect)
 
@@ -307,6 +321,7 @@ function parseArgs(argv) {
     dsl: false,
     noSnippets: false,
     quiet: false,
+    check: false,
   };
   const positional = [];
   let apkFlag = false;
@@ -341,6 +356,14 @@ function parseArgs(argv) {
       case '--package':
         opts.packageName = need(arg, argv[++i]);
         break;
+      case '--ya-version': {
+        const raw = need(arg, argv[++i]);
+        if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
+          throw new Error(`Invalid --ya-version value: ${raw}`);
+        }
+        opts.yaVersion = raw;
+        break;
+      }
       case '--name':
         opts.name = need(arg, argv[++i]);
         break;
@@ -423,6 +446,9 @@ function parseArgs(argv) {
         break;
       case '--quiet':
         opts.quiet = true;
+        break;
+      case '--check':
+        opts.check = true;
         break;
       case '--port': {
         const value = Number(need(arg, argv[++i]));
@@ -719,6 +745,9 @@ async function main(argv) {
   if (command === 'compile') {
     return runCompile(target, opts);
   }
+  if (command === 'fmt') {
+    return runFmt(target, opts);
+  }
   if (command === 'tree' || command === 'inspect') {
     return runTree(target, opts);
   }
@@ -796,6 +825,7 @@ async function runInit(target, opts) {
     dir: target,
     name: opts.name,
     packageName: opts.packageName,
+    yaVersion: opts.yaVersion,
   });
   console.log(`Initialized ${result.appName} at ${result.projectDir}`);
   console.log(`  package: ${result.packageName}`);
@@ -813,7 +843,7 @@ async function runAddScreen(screenName, opts) {
   if (!opts.root) {
     throw new Error('add-screen requires --root <project>');
   }
-  const result = addScreen({ root: opts.root, name: screenName });
+  const result = addScreen({ root: opts.root, name: screenName, yaVersion: opts.yaVersion });
   console.log(`Added screen ${result.screenName} to ${result.screenScmPath}`);
   console.log(`  package: ${result.packageName}`);
   return runValidate(result.projectDir, opts);
@@ -1038,6 +1068,7 @@ async function runCompile(target, opts) {
     runtime: opts.runtime,
     verbose: opts.verbose,
     packageName: opts.packageName,
+    yaVersion: opts.yaVersion,
   });
   console.log(`Compiled ${result.screens.length} screen(s) from .ai2`);
   const displayBase = result.projectDir || path.dirname(result.screens[0].scmPath);
@@ -1077,6 +1108,32 @@ async function runCompile(target, opts) {
     console.error(`  error: ${error}`);
   }
   return result.ok && !lintFailed ? 0 : 1;
+}
+
+function runFmt(target, opts) {
+  if (!target) {
+    throw new Error('fmt requires a project directory or .ai2 file');
+  }
+  const result = formatTarget(target, { check: opts.check });
+  const changed = result.files.filter((entry) => entry.changed);
+  if (opts.check) {
+    for (const entry of changed) {
+      console.log(`Would reformat: ${entry.file}`);
+    }
+    if (changed.length === 0) {
+      console.log(`All ${result.files.length} .ai2 file(s) already formatted.`);
+    }
+    return changed.length > 0 ? 1 : 0;
+  }
+  for (const entry of changed) {
+    console.log(`Formatted: ${entry.file}`);
+  }
+  if (changed.length === 0) {
+    console.log(`All ${result.files.length} .ai2 file(s) already formatted.`);
+  } else {
+    console.log(`Formatted ${changed.length} of ${result.files.length} .ai2 file(s).`);
+  }
+  return 0;
 }
 
 async function runExport(target, opts) {
@@ -1264,6 +1321,7 @@ async function runPreview(target, opts) {
       await compileTarget(absoluteTarget, {
         runtime: opts.runtime,
         verbose: opts.verbose,
+        yaVersion: opts.yaVersion,
       });
       const screenName = path.basename(absoluteTarget, path.extname(absoluteTarget)).split('.')[0];
       resolvedTarget = path.join(path.dirname(absoluteTarget), `${screenName}.scm`);

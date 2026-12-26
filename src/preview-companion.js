@@ -16,11 +16,17 @@ const COMPANION_ACTIVITY = `${COMPANION_PACKAGE}/.Screen1`;
 // for up to 10 seconds. Keep the client timeout above that window so abandoned
 // long-polls cannot steal queued return values or exhaust the HTTPD thread pool.
 const COMPANION_VALUES_TIMEOUT_MS = 15000;
+const WEBRTC_MODE_ERROR =
+  'WebRTC selected; the local bridge needs "Use Legacy Connection" in the Companion';
 const COMPACT_STATE_FIELDS = [
   'screen',
   'revision',
   'companion.connected',
   'companion.lastError',
+  'companion.pollHealthy',
+  'companion.lastPollAt',
+  'companion.lastPollError',
+  'companion.lastEventAt',
   'lastPush',
   'generationError',
 ];
@@ -355,16 +361,27 @@ function findScreenFiles(sourceDir, screenName) {
   return matches.length === 1 ? matches[0] : null;
 }
 
-async function fetchWithTimeout(url, options = {}, timeoutMs = 5000) {
+async function fetchWithTimeout(url, options = {}, timeoutMs = 5000, externalSignal = null) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   if (typeof timer.unref === 'function') {
     timer.unref();
   }
+  const onAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onAbort, { once: true });
+    }
+  }
   try {
     return await fetch(url, { ...options, signal: controller.signal });
   } finally {
     clearTimeout(timer);
+    if (externalSignal) {
+      externalSignal.removeEventListener('abort', onAbort);
+    }
   }
 }
 
@@ -478,7 +495,11 @@ async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
   return json;
 }
 
-async function pollCompanionValues(baseUrl, timeoutMs = COMPANION_VALUES_TIMEOUT_MS) {
+async function pollCompanionValues(
+  baseUrl,
+  timeoutMs = COMPANION_VALUES_TIMEOUT_MS,
+  signal = null
+) {
   const res = await fetchWithTimeout(
     `${baseUrl.replace(/\/+$/, '')}/_values`,
     {
@@ -486,7 +507,8 @@ async function pollCompanionValues(baseUrl, timeoutMs = COMPANION_VALUES_TIMEOUT
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
       body: 'IGNORED=STUFF',
     },
-    timeoutMs
+    timeoutMs,
+    signal
   );
   if (!res.ok) {
     throw new Error(`Companion /_values returned HTTP ${res.status}`);
@@ -717,6 +739,7 @@ class PreviewBridge {
     this._pollGeneration = 0;
     this._pollActive = 0;
     this._pollCompanion = null;
+    this._pollAbortController = null;
     this._pushRetryAttempts = 0;
     this._yailSession = null;
     this._screenHistory = [];
@@ -806,17 +829,41 @@ class PreviewBridge {
     const state = this.state;
     return {
       ...state,
-      companion: this.companion
-        ? {
-            url: this.companion.url,
-            connected: Boolean(this.companion.connected),
-            version: this.companion.version || null,
-            fqcn: this.companion.fqcn === undefined ? null : this.companion.fqcn,
-            seq: this.companion.seq || null,
-            lastError: this.companion.lastError || null,
-          }
-        : null,
+      companion: this._companionState(this.companion),
     };
+  }
+
+  _companionState(companion) {
+    if (!companion) {
+      return null;
+    }
+    return {
+      url: companion.url,
+      connected: Boolean(companion.connected),
+      version: companion.version || null,
+      fqcn: companion.fqcn === undefined ? null : companion.fqcn,
+      seq: companion.seq || null,
+      lastError: companion.lastError || null,
+      pollHealthy:
+        companion.pollHealthy === undefined || companion.pollHealthy === null
+          ? null
+          : Boolean(companion.pollHealthy),
+      lastPollAt: companion.lastPollAt || null,
+      lastPollError: companion.lastPollError || null,
+      lastEventAt: companion.lastEventAt || null,
+      lastRecoveryReason: companion.lastRecoveryReason || null,
+    };
+  }
+
+  _refreshPollState(companion, changed) {
+    if (!this.companion || this.companion !== companion) {
+      return;
+    }
+    this.state.companion = this._companionState(companion);
+    if (changed) {
+      this.state.stateSeq++;
+      this._notify();
+    }
   }
 
   getProjectedState(projection) {
@@ -1207,21 +1254,20 @@ class PreviewBridge {
       version: null,
       fqcn: null,
       lastError: null,
+      pollHealthy: null,
+      lastPollAt: null,
+      lastPollError: null,
+      lastEventAt: null,
+      lastRecoveryReason: null,
+      modeMismatch: false,
       pushedAssets: new Map(),
       extensionsSignature: null,
     };
-    this.state.companion = {
-      url: normalizedUrl,
-      connected: false,
-      version: null,
-      fqcn: null,
-      seq: null,
-      lastError: null,
-    };
+    this.state.companion = this._companionState(this.companion);
     return this.companion;
   }
 
-  async _syncCompanion(companion, { reset = false } = {}) {
+  async _syncCompanion(companion, { reset = false, resetSeq = false } = {}) {
     if (!companion) {
       throw new Error('No Companion target configured');
     }
@@ -1242,15 +1288,11 @@ class PreviewBridge {
       companion.macrosSent = false;
       companion.pushedAssets.clear();
       companion.extensionsSignature = null;
+    } else if (resetSeq) {
+      companion.seq = 1;
+      companion.macrosSent = false;
     }
-    this.state.companion = {
-      url: companion.url,
-      connected: true,
-      version: companion.version,
-      fqcn: version.fqcn,
-      seq: companion.seq,
-      lastError: null,
-    };
+    this.state.companion = this._companionState(companion);
     this.state.stateSeq++;
     this._notify();
     this._log(
@@ -1282,18 +1324,48 @@ class PreviewBridge {
         return;
       }
       this._pollActive = generation;
+      const controller = new AbortController();
+      this._pollAbortController = controller;
+      let changed = false;
       try {
-        const json = await pollCompanionValues(companion.url);
-        if (
-          generation === this._pollGeneration &&
-          json &&
-          json.status === 'OK'
-        ) {
-          this._processValues(json.values);
+        const json = await pollCompanionValues(
+          companion.url,
+          COMPANION_VALUES_TIMEOUT_MS,
+          controller.signal
+        );
+        if (!controller.signal.aborted) {
+          const prevHealthy = companion.pollHealthy;
+          const prevError = companion.lastPollError;
+          const prevEventAt = companion.lastEventAt;
+          companion.pollHealthy = true;
+          companion.lastPollAt = new Date().toISOString();
+          companion.lastPollError = null;
+          if (Array.isArray(json && json.values) && json.values.length > 0) {
+            companion.lastEventAt = new Date().toISOString();
+          }
+          changed =
+            prevHealthy !== companion.pollHealthy ||
+            prevError !== companion.lastPollError ||
+            prevEventAt !== companion.lastEventAt;
+          if (generation === this._pollGeneration && json && json.status === 'OK') {
+            this._processValues(json.values);
+          }
         }
-      } catch (_) {
-        // Timeouts and transient errors are normal for the long-poll endpoint.
+      } catch (err) {
+        if (!controller.signal.aborted) {
+          const prevHealthy = companion.pollHealthy;
+          const prevError = companion.lastPollError;
+          companion.pollHealthy = false;
+          companion.lastPollAt = new Date().toISOString();
+          companion.lastPollError = err && err.message ? err.message : String(err);
+          changed = prevHealthy !== companion.pollHealthy || prevError !== companion.lastPollError;
+        }
+      } finally {
+        if (this._pollAbortController === controller) {
+          this._pollAbortController = null;
+        }
       }
+      this._refreshPollState(companion, changed);
       if (this._pollActive === generation) {
         this._pollActive = 0;
       }
@@ -1318,6 +1390,10 @@ class PreviewBridge {
     this._pollGeneration++;
     this._pollActive = 0;
     this._pollCompanion = null;
+    if (this._pollAbortController) {
+      this._pollAbortController.abort();
+      this._pollAbortController = null;
+    }
     if (this._pollTimer) {
       clearTimeout(this._pollTimer);
       this._pollTimer = null;
@@ -1328,6 +1404,9 @@ class PreviewBridge {
     const c = this.companion;
     if (!c) {
       return;
+    }
+    if (c.modeMismatch) {
+      throw new Error(c.lastError || WEBRTC_MODE_ERROR);
     }
     if (!c.connected) {
       await this._syncCompanion(c);
@@ -1388,7 +1467,7 @@ class PreviewBridge {
       code = PROTECT_ENUM_ANDROID + code;
       c.macrosSent = true;
     }
-    const quoted = quoteUnicode(code);
+    let quoted = quoteUnicode(code);
     const attempt = async (seq) => {
       const blockid = '-1';
       const mac = hmacSha1Hex(c.hmacKey, quoted + seq + blockid);
@@ -1406,8 +1485,14 @@ class PreviewBridge {
     if (!response || response.status !== 'OK') {
       const message =
         response && response.message ? response.message : 'Companion rejected code push';
-      // A lost seq (e.g. Companion restarted) is recovered by re-syncing once.
-      await this._syncCompanion(c, { reset: true });
+      // A lost seq (e.g. Companion restarted) is recovered by re-syncing once
+      // and resetting only the sequence/macro state, preserving assets/extensions.
+      c.lastRecoveryReason = message;
+      await this._syncCompanion(c, { resetSeq: true });
+      if (!c.macrosSent) {
+        quoted = quoteUnicode(PROTECT_ENUM_ANDROID + this.yail);
+        c.macrosSent = true;
+      }
       seq = 1;
       response = await attempt(seq);
       if (!response || response.status !== 'OK') {
@@ -1415,18 +1500,13 @@ class PreviewBridge {
           response && response.message ? response.message : 'Companion rejected code push'
         );
       }
-      this._log(`recovered Companion session after: ${message}`);
+      this._log(
+        `recovered Companion session after: ${message} (seq reset; macro preamble resent)`
+      );
     }
     c.seq = seq + 1;
     this._processValues(response.values);
-    this.state.companion = {
-      url: c.url,
-      connected: true,
-      version: c.version,
-      fqcn: c.fqcn,
-      seq: c.seq,
-      lastError: null,
-    };
+    this.state.companion = this._companionState(c);
     this.state.lastPush = {
       at: new Date().toISOString(),
       ok: true,
@@ -1447,6 +1527,9 @@ class PreviewBridge {
     if (!this.pushEnabled || !this.companion) {
       return Promise.resolve();
     }
+    if (this.companion.modeMismatch) {
+      return Promise.resolve();
+    }
     const run = async () => {
       if (this._stopped || !this.companion) {
         return;
@@ -1458,14 +1541,7 @@ class PreviewBridge {
         const message = err && err.message ? err.message : String(err);
         c.connected = false;
         c.lastError = message;
-        this.state.companion = {
-          url: c.url,
-          connected: false,
-          version: c.version || null,
-          fqcn: c.fqcn === undefined ? null : c.fqcn,
-          seq: c.seq || null,
-          lastError: message,
-        };
+        this.state.companion = this._companionState(c);
         this.state.lastPush = {
           at: new Date().toISOString(),
           ok: false,
@@ -1482,7 +1558,7 @@ class PreviewBridge {
   }
 
   scheduleConnectRetry(companion, attempts = 60) {
-    if (this._stopped || this._retryTimer) {
+    if (this._stopped || this._retryTimer || companion.modeMismatch) {
       return;
     }
     if (attempts <= 0) {
@@ -1491,7 +1567,7 @@ class PreviewBridge {
     }
     this._retryTimer = setTimeout(async () => {
       this._retryTimer = null;
-      if (this._stopped || this.companion !== companion) {
+      if (this._stopped || this.companion !== companion || companion.modeMismatch) {
         return;
       }
       try {
@@ -1515,6 +1591,9 @@ class PreviewBridge {
     if (!this.companion) {
       return false;
     }
+    if (this.companion.modeMismatch) {
+      return false;
+    }
     const c = this.companion;
     try {
       await this._syncCompanion(c);
@@ -1524,14 +1603,7 @@ class PreviewBridge {
       const message = err && err.message ? err.message : String(err);
       c.connected = false;
       c.lastError = message;
-      this.state.companion = {
-        url: c.url,
-        connected: false,
-        version: c.version || null,
-        fqcn: c.fqcn === undefined ? null : c.fqcn,
-        seq: c.seq || null,
-        lastError: message,
-      };
+      this.state.companion = this._companionState(c);
       this._log(`Companion not reachable at ${c.url} yet: ${message}`);
       this.scheduleConnectRetry(c, 60);
       return false;
@@ -1911,12 +1983,25 @@ class PreviewBridge {
         if (this.pushEnabled && key === this.expectedRendezvousKey) {
           const ipaddr = registration.ipaddr;
           if (ipaddr && registration.webrtc !== 'true') {
-            this._setCompanion(`http://${ipaddr}:8001`, this.sessionCode);
+            const target = this._setCompanion(`http://${ipaddr}:8001`, this.sessionCode);
+            target.modeMismatch = false;
             this.connectCompanion().catch(() => {});
           } else if (registration.webrtc === 'true') {
-            this._log(
-              'Companion registered for WebRTC; the local bridge needs "Use Legacy Connection" in the Companion'
-            );
+            const c = this.companion;
+            if (c) {
+              this._stopValuePolling();
+              if (this._retryTimer) {
+                clearTimeout(this._retryTimer);
+                this._retryTimer = null;
+              }
+              c.connected = false;
+              c.lastError = WEBRTC_MODE_ERROR;
+              c.modeMismatch = true;
+              this.state.companion = this._companionState(c);
+              this.state.stateSeq++;
+              this._notify();
+            }
+            this._log(WEBRTC_MODE_ERROR);
           }
         }
         return;

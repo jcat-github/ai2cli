@@ -22,6 +22,12 @@ const APP_NAME_RE = /^[A-Za-z][A-Za-z0-9 _-]{0,63}$/;
 const PACKAGE_RE = /^[A-Za-z_][A-Za-z0-9_]*(\.[A-Za-z_][A-Za-z0-9_]*)+$/;
 const SCREEN_NAME_RE = /^[A-Za-z][A-Za-z0-9_]*$/;
 const ASSET_NAME_RE = /^[A-Za-z0-9_][A-Za-z0-9_-]*(\.[A-Za-z0-9_-]+)*$/;
+// Hosted App Inventor (ai2.appinventor.mit.edu) currently warns when a form's
+// YaVersion exceeds its production YOUNG_ANDROID_VERSION (239 as of
+// 2026-12-23). The vendored master metadata may be ahead of production (240),
+// so emit the hosted-compatible target by default while keeping the vendored
+// version available for metadata checks and explicit --ya-version overrides.
+const DEFAULT_COMPATIBLE_YAVERSION = '239';
 
 const JAVA_KEYWORDS = new Set([
   'abstract',
@@ -109,7 +115,23 @@ function readYaConstant(source, name) {
  * upstream YaVersion.java (and simple_components_build_info.json confirms the
  * Form runtime entry); YaVersion comes from upstream YaVersion.java.
  */
-function loadScaffoldMetadata() {
+function resolveTargetYaVersion(requested, vendorYaVersion) {
+  const value =
+    requested === undefined || requested === null || String(requested).trim() === ''
+      ? DEFAULT_COMPATIBLE_YAVERSION
+      : String(requested).trim();
+  if (!/^\d+$/.test(value) || Number(value) <= 0) {
+    throw new Error(`Invalid YaVersion ${JSON.stringify(requested)}: expected a positive integer`);
+  }
+  if (Number(value) > Number(vendorYaVersion)) {
+    throw new Error(
+      `Unsupported YaVersion ${value}: vendored component metadata is version ${vendorYaVersion}`
+    );
+  }
+  return value;
+}
+
+function loadScaffoldMetadata(options = {}) {
   const components = JSON.parse(fs.readFileSync(SIMPLE_COMPONENTS_PATH, 'utf8'));
   if (!Array.isArray(components)) {
     throw new Error('Vendored simple_components.json must be a JSON array');
@@ -134,7 +156,8 @@ function loadScaffoldMetadata() {
   }
 
   const yaSource = fs.readFileSync(YAVERSION_PATH, 'utf8');
-  const yaVersion = readYaConstant(yaSource, 'YOUNG_ANDROID_VERSION');
+  const vendorYaVersion = readYaConstant(yaSource, 'YOUNG_ANDROID_VERSION');
+  const yaVersion = resolveTargetYaVersion(options.yaVersion, vendorYaVersion);
   const formComponentVersion = readYaConstant(yaSource, 'FORM_COMPONENT_VERSION');
   const formVersion = String(form.version);
   if (formVersion !== formComponentVersion) {
@@ -146,6 +169,7 @@ function loadScaffoldMetadata() {
 
   return {
     yaVersion,
+    vendorYaVersion,
     formVersion,
     formComponentVersion,
     componentCount: components.length,
@@ -414,7 +438,7 @@ function initProject(options = {}) {
   if (!options.dir) {
     throw new Error('init requires a target directory');
   }
-  const metadata = loadScaffoldMetadata();
+  const metadata = loadScaffoldMetadata({ yaVersion: options.yaVersion });
   const projectDir = ensureEmptyTarget(options.dir);
   const packageDir = path.join(projectDir, 'src', ...packageName.split('.'));
   const youngAndroidDir = path.join(projectDir, 'youngandroidproject');
@@ -470,7 +494,7 @@ function addScreen(options = {}) {
   if (existing) {
     throw new Error(`Screen ${screenName} already exists: ${existing}`);
   }
-  const metadata = loadScaffoldMetadata();
+  const metadata = loadScaffoldMetadata({ yaVersion: options.yaVersion });
   const packageDir = path.join(project.sourceDir, ...project.packagePrefix.split('.'));
   const screenScmPath = path.join(packageDir, `${screenName}.scm`);
   const screenBkyPath = path.join(packageDir, `${screenName}.bky`);
@@ -554,6 +578,7 @@ function addAsset(options = {}) {
 
 module.exports = {
   EMPTY_BKY,
+  DEFAULT_COMPATIBLE_YAVERSION,
   loadScaffoldMetadata,
   defaultPackageForName,
   validateAppName,

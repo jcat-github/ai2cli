@@ -57,6 +57,7 @@ function startMockCompanion({
   hmacKey = 'emulator',
   resetSeqOnVersion = true,
   holdValuesMs = 0,
+  port = 0,
 } = {}) {
   const state = {
     versions: 0,
@@ -71,7 +72,9 @@ function startMockCompanion({
     activeValues: 0,
     maxActiveValues: 0,
     valuesRequests: 0,
+    valuesAborted: 0,
     failNextNewblocks: false,
+    failNextValues: false,
   };
   const emitValues = (values) => {
     if (state.valuesWaiters.length > 0) {
@@ -143,18 +146,44 @@ function startMockCompanion({
         state.activeValues++;
         state.maxActiveValues = Math.max(state.maxActiveValues, state.activeValues);
         await readRequestBody(req);
+        if (state.failNextValues) {
+          state.failNextValues = false;
+          state.activeValues--;
+          req.socket.destroy();
+          return;
+        }
         let values = state.valuesPending.splice(0);
         if (values.length === 0 && holdValuesMs > 0) {
           values = await new Promise((resolve) => {
-            const waiter = { resolve, timer: null };
+            let settled = false;
+            const finish = (result) => {
+              if (settled) {
+                return;
+              }
+              settled = true;
+              resolve(result);
+            };
+            const waiter = { resolve: finish, timer: null };
             state.valuesWaiters.push(waiter);
             waiter.timer = setTimeout(() => {
               const index = state.valuesWaiters.indexOf(waiter);
               if (index >= 0) {
                 state.valuesWaiters.splice(index, 1);
               }
-              resolve([]);
+              finish([]);
             }, holdValuesMs);
+            res.on('close', () => {
+              if (res.writableEnded) {
+                return;
+              }
+              const index = state.valuesWaiters.indexOf(waiter);
+              if (index >= 0) {
+                state.valuesWaiters.splice(index, 1);
+              }
+              clearTimeout(waiter.timer);
+              state.valuesAborted++;
+              finish([]);
+            });
           });
         }
         state.activeValues--;
@@ -190,7 +219,7 @@ function startMockCompanion({
   });
   return new Promise((resolve, reject) => {
     server.once('error', reject);
-    server.listen(0, '127.0.0.1', () => {
+    server.listen(port, '127.0.0.1', () => {
       resolve({
         url: `http://127.0.0.1:${server.address().port}`,
         state,
@@ -836,6 +865,213 @@ test('preview state supports compact and fields projections without asset/watche
     assert.equal(sseData.screen, 'Screen1');
     assert.equal('assets' in sseData, false);
     assert.equal('watcher' in sseData, false);
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview bridge reports companion poll health and event timestamps', async () => {
+  const project = copySampleProject();
+  const mock = await startMockCompanion({ hmacKey: 'emulator', holdValuesMs: 200 });
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: () => {},
+  });
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial push' });
+    await waitFor(
+      () => bridge.state.companion && bridge.state.companion.pollHealthy === true,
+      { label: 'healthy poll' }
+    );
+    assert.ok(bridge.state.companion.lastPollAt, 'lastPollAt is recorded');
+
+    mock.emitValues([{ type: 'extensionsLoaded', status: 'OK' }]);
+    await waitFor(
+      () => bridge.state.companion && bridge.state.companion.lastEventAt,
+      { label: 'lastEventAt recorded' }
+    );
+
+    const compact = await (await fetch(`${bridge.url}/preview/state?compact=1`)).json();
+    assert.equal(typeof compact.companion.pollHealthy, 'boolean');
+    assert.ok('lastPollAt' in compact.companion);
+    assert.ok('lastPollError' in compact.companion);
+    assert.ok('lastEventAt' in compact.companion);
+
+    mock.state.failNextValues = true;
+    await waitFor(
+      () =>
+        bridge.state.companion &&
+        bridge.state.companion.pollHealthy === false &&
+        Boolean(bridge.state.companion.lastPollError),
+      { label: 'unhealthy poll after /_values failure' }
+    );
+    await waitFor(
+      () =>
+        bridge.state.companion &&
+        bridge.state.companion.pollHealthy === true &&
+        bridge.state.companion.lastPollError === null,
+      { label: 'poll health recovered' }
+    );
+    assert.equal(mock.state.errors.length, 0, mock.state.errors.join('; '));
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview bridge aborts an in-flight /_values poll promptly on stop', async () => {
+  const project = copySampleProject();
+  const mock = await startMockCompanion({ holdValuesMs: 5000 });
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: () => {},
+  });
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial push' });
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'held /_values poll' });
+
+    const started = Date.now();
+    await bridge.stop();
+    const elapsed = Date.now() - started;
+    assert.ok(elapsed < 2000, `stop() took ${elapsed}ms`);
+    await waitFor(() => mock.state.valuesAborted >= 1, {
+      label: '/_values poll aborted',
+      timeoutMs: 2000,
+      intervalMs: 20,
+    });
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview bridge recovers a lost sequence without re-uploading unchanged assets', async () => {
+  const project = copySampleProject();
+  const mock = await startMockCompanion({ hmacKey: 'emulator' });
+  const logs = [];
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: (message) => logs.push(message),
+  });
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial push' });
+    await waitFor(() => mock.state.puts.length >= 2, { label: 'initial asset uploads' });
+    const putsBefore = mock.state.puts.length;
+    const postsBefore = mock.state.posts.length;
+
+    // Simulate the Companion losing its sequence (e.g. process restart).
+    mock.state.seq = 1;
+    await bridge.schedulePush();
+
+    await waitFor(() => mock.state.posts.length > postsBefore, { label: 'recovery push' });
+    assert.equal(mock.state.posts.length, postsBefore + 1);
+    assert.equal(mock.state.puts.length, putsBefore, 'no asset re-upload on sequence recovery');
+    assert.match(
+      mock.state.posts[mock.state.posts.length - 1].code,
+      /define-syntax protect-enum/,
+      'macro preamble is resent after sequence recovery'
+    );
+    assert.match(bridge.state.companion.lastRecoveryReason, /Invalid Seq/);
+    assert.ok(logs.some((line) => /recovered Companion session/.test(line)));
+    assert.equal(mock.state.errors.length, 1, 'only the first rejected push failed');
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
+test('preview bridge tears down a legacy target when Companion registers for WebRTC', async () => {
+  const project = copySampleProject();
+  addSecondScreen(project.project);
+  const sessionCode = 'abcabc';
+  const mock = await startMockCompanion({
+    hmacKey: sessionCode,
+    port: 8001,
+    holdValuesMs: 300,
+  });
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    port: 0,
+    lan: true,
+    sessionCode,
+    watch: false,
+    log: () => {},
+  });
+  const key = sha1Hex(sessionCode);
+  const register = (webrtc) =>
+    fetch(`${bridge.url}/rendezvous/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        key,
+        ipaddr: '127.0.0.1',
+        port: '9987',
+        webrtc,
+        version: '2.81',
+      }).toString(),
+    });
+  try {
+    await bridge.start();
+
+    assert.equal((await register('false')).status, 200);
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'legacy connect push' });
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'legacy poll running' });
+
+    assert.equal((await register('true')).status, 200);
+    await waitFor(
+      () => bridge.state.companion && bridge.state.companion.connected === false,
+      { label: 'WebRTC disconnect state' }
+    );
+    assert.match(bridge.state.companion.lastError, /WebRTC selected/);
+    await waitFor(() => mock.state.activeValues === 0, { label: 'poll loop stopped' });
+    const postsWhileWebrtc = mock.state.posts.length;
+    assert.equal(await bridge.connectCompanion(), false);
+    await bridge.schedulePush();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    assert.equal(mock.state.posts.length, postsWhileWebrtc, 'no pushes while WebRTC is selected');
+
+    assert.equal((await register('false')).status, 200);
+    await waitFor(
+      () => bridge.state.companion && bridge.state.companion.connected === true,
+      { label: 'legacy reconnect' }
+    );
+    await waitFor(() => mock.state.posts.length > postsWhileWebrtc, {
+      label: 'reconnect push',
+    });
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'poll resumed' });
+
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen2' }]);
+    await waitFor(() => bridge.state.screen === 'Screen2', {
+      label: 'event handled after reconnect',
+    });
   } finally {
     await bridge.stop();
     await mock.close();

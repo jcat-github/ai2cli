@@ -12,6 +12,10 @@ workflow. For full syntax, merge rules, error rules, and examples see
 # Compile .ai2 source into canonical .scm/.bky, then validate + lint
 node bin/ai2cli.js compile <project-dir | file.ai2> --strict
 
+# Canonically format .ai2 sources (or check without writing)
+node bin/ai2cli.js fmt <project-dir | file.ai2>
+node bin/ai2cli.js fmt <project-dir | file.ai2> --check
+
 # Inspect without reading raw JSON/XML
 node bin/ai2cli.js tree <project-dir | .scm>
 node bin/ai2cli.js tree <project-dir> --summary
@@ -49,8 +53,11 @@ node bin/ai2cli.js tree --help
 ```
 
 `compile` syncs `project.properties` app-level properties from the main
-screen. `validate` and `lint` never write `.yail` files. `lint --strict`
-fails on warnings; `validate --strict` does the same.
+screen. Generated `.scm` files target the hosted App Inventor `YaVersion`
+(`239` by default); pass `--ya-version <n>` to `compile`, `init`, or
+`add-screen` to target another deployment. `validate` and `lint` never write
+`.yail` files. `lint --strict` fails on warnings; `validate --strict` does the
+same.
 
 ## Project layout
 

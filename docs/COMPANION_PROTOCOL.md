@@ -81,6 +81,13 @@ SDP/ICE data to `/rendezvous2/` and the editor exchanges data-channel messages. 
 not implement WebRTC; for the code/QR flow the user must enable "Use Legacy Connection" in the
 Companion, or use the USB direct mode above.
 
+If a legacy target is already connected through `/rendezvous/` and the Companion re-registers
+with `webrtc=true` for the active rendezvous key, the bridge tears that target down: it stops
+`/_values` polling, marks the target disconnected with the diagnostic reason
+`WebRTC selected; the local bridge needs "Use Legacy Connection" in the Companion`, and refuses
+subsequent HTTP pushes to it. A later `webrtc=false` registration clears the mismatch and
+reconnects/re-pushes normally; restarting the bridge also clears it.
+
 ## 2. HTTP endpoints
 
 ### 2.1 Companion AppInvHTTPD (phone side, port 8001; host reaches it via `adb forward` or LAN)
@@ -267,7 +274,11 @@ Requirements observed in the pinned sources:
   then drives the phone at `http://<ipaddr>:8001` with HMAC key = the code.
 - The bridge exposes its own read-only endpoints for tooling and tests:
   - `GET /preview/yail` — latest valid `--repl` YAIL.
-  - `GET /preview/state` — revision, form/package, asset list, Companion registration, last push.
+  - `GET /preview/state` — revision, form/package, asset list, Companion registration
+    (`connected`, `seq`, `lastError`, plus poll health `pollHealthy`, `lastPollAt`,
+    `lastPollError`, `lastEventAt`), last push. The poll-health fields are also part of the
+    `?compact=1` projection and are separate from `connected`, which remains push/session
+    reachability.
   - `GET /preview/poll?since=<rev>` — long-poll for revision changes.
   - `GET /preview/events` — Server-Sent Events stream (`update` events with state JSON).
   - `POST /preview/screen` — switch the active screen (`{"screen":"Screen2"}`), regenerate
@@ -288,10 +299,15 @@ Requirements observed in the pinned sources:
   (15s) longer than the Companion's 10s blocking `RetValManager.fetch(true)` wait. Abandoning
   the request earlier lets the still-blocked phone-side request consume and discard queued
   `pushScreen`/`popScreen` values, and enough abandoned requests can exhaust AppInvHTTPD's
-  HTTP session thread pool.
+  HTTP session thread pool. The active poll's `AbortController` is aborted only when the bridge
+  stops (or the poll target is replaced), so shutdown does not wait for the full 15s timeout;
+  normal running long-polls keep their full client timeout.
 - In legacy/LAN mode `/_getversion` does not reset the Companion's sequence counter (only
   secure USB/direct mode does), so the bridge preserves its sequence across ordinary
-  reconnects and resets to `1` only when explicitly recovering a lost session.
+  reconnects and resets to `1` only when explicitly recovering a lost session. Sequence-mismatch
+  recovery resets only the sequence and macro-preamble state (`resetSeq`), preserving the
+  uploaded-asset and extension caches; the full cache reset is reserved for a genuinely new
+  Companion session/key/URL. The recovery reason is recorded on the companion state and logged.
 
 ## 5. Version / `YaVersion` checks
 

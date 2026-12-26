@@ -1,7 +1,7 @@
 # Preview/Bridge Gaps — Gap Register And Follow-Up Phases
 
 Date: 2026-12-23
-Status: Documented follow-up workstream
+Status: Documented follow-up workstream; Phase PB-1 (PB-1, PB-6) and Phase PB-2 (PB-2, PB-3) implemented 2026-12-26
 
 ## Goal
 

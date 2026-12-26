@@ -18,9 +18,12 @@ node bin/ai2cli.js compile <project-dir | file.ai2> [--strict] [--package <name>
   files.
 - With a `.ai2` file, that screen is compiled to the sibling `<Screen>.scm` +
   `<Screen>.bky` files.
-- Component `$Version` values, `YaVersion`, and Form metadata are pulled from
-  the vendored upstream metadata (and hydrated external extension descriptors).
-  Uuids are unique and deterministic per screen, so recompiling is stable.
+- Component `$Version` values and Form metadata are pulled from the vendored
+  upstream metadata (and hydrated external extension descriptors). `YaVersion`
+  defaults to the hosted App Inventor compatibility target (`239`) so exported
+  projects open without a newer-version warning; pass `--ya-version <n>` to
+  target another deployment up to the vendored metadata version. Uuids are
+  unique and deterministic per screen, so recompiling is stable.
 - After writing the outputs, `compile` automatically runs `validate` and `lint`
   on the compiled `.scm`/`.bky` results. `--strict` makes lint warnings fail the
   command. Use `generate-yail` separately to materialize `.yail` files.
@@ -53,6 +56,24 @@ compile and one push, not a reload loop. Edit `.ai2` sources rather than
 hand-editing generated `.scm`/`.bky` files while preview is running. Compile
 errors are reported through `generationError` while the last good YAIL stays
 live until the next valid edit.
+
+## Formatting `.ai2` sources
+
+Use the deterministic formatter to canonicalize layout and logic spacing:
+
+```sh
+node bin/ai2cli.js fmt <project-dir | file.ai2>
+node bin/ai2cli.js fmt <project-dir | file.ai2> --check
+```
+
+- A project directory formats every `.ai2` file under its source tree; a file target formats only
+  that module.
+- `fmt` rewrites changed source files in place. `--check` never writes and exits `1` if any file
+  would change, which makes it suitable for CI or verification scripts.
+- Formatting is idempotent: running it twice produces the same bytes. Comments, imports, module
+  order, globals, procedures, events, UI properties, and logic syntax are preserved.
+- Formatting changes only `.ai2` layout and spacing; it does not alter `.scm`/`.bky` compilation
+  output.
 
 ## Official reference documentation (local copies)
 

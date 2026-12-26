@@ -32,8 +32,9 @@ mutation conventions come from the vendored upstream fixtures under
    node bin/ai2cli.js add-asset ./logo.png --root /tmp/my-app --name logo.png
    ```
 
-   `init` derives `YaVersion`, the Form `$Version`, and a unique form `Uuid` from the vendored
-   upstream metadata; `add-screen` derives the package directory from `project.properties`.
+   `init` derives the Form `$Version`, a unique form `Uuid`, and the hosted-compatible `YaVersion`
+   (`239` by default) from the vendored metadata; use `--ya-version <n>` to target another
+   deployment. `add-screen` derives the package directory from `project.properties`.
 4. Inspect the project and check the environment:
 
    ```sh
@@ -105,7 +106,7 @@ new files, use `\n` line endings and exactly one wrapper:
 #|
 $JSON
 {
-  "YaVersion": "240",
+  "YaVersion": "239",
   "Source": "Form",
   "Properties": {
     "$Name": "Screen1",
@@ -126,7 +127,7 @@ Top-level fields:
 
 | Field | Meaning | Required |
 | --- | --- | --- |
-| `YaVersion` | Project/blocks aggregate version. It is not a component `$Version`; the current vendored upstream metadata (`YaVersion.java` `YOUNG_ANDROID_VERSION`) is `"240"`, while older fixtures use `"76"`, `"79"`, `"80"`, `"123"`, and the newest fixture uses `"232"`. Prefer generating new files with `ai2cli init`; do not copy stale values. | Yes |
+| `YaVersion` | Project/blocks aggregate version. It is not a component `$Version`; the vendored upstream metadata (`YaVersion.java` `YOUNG_ANDROID_VERSION`) is currently `"240"`, while generated projects default to the hosted-compatible target `"239"` (override with `--ya-version <n>`). Older fixtures use `"76"`, `"79"`, `"80"`, `"123"`, and the newest fixture uses `"232"`. Prefer generating new files with `ai2cli init`; do not copy stale values. | Yes |
 | `Source` | Form source marker, normally `"Form"`. | Recommended; fixtures include it |
 | `Properties` | The form object and its component tree. | Yes |
 
@@ -573,7 +574,7 @@ pair and runs it through `ai2cli validate` and `ai2cli generate-yail`.
 #|
 $JSON
 {
-  "YaVersion": "240",
+  "YaVersion": "239",
   "Source": "Form",
   "Properties": {
     "$Name": "Screen1",
@@ -633,7 +634,7 @@ $JSON
 #|
 $JSON
 {
-  "YaVersion": "240",
+  "YaVersion": "239",
   "Source": "Form",
   "Properties": {
     "$Name": "Screen1",
@@ -712,7 +713,7 @@ $JSON
 #|
 $JSON
 {
-  "YaVersion": "240",
+  "YaVersion": "239",
   "Source": "Form",
   "Properties": {
     "$Name": "Screen1",
@@ -780,7 +781,7 @@ $JSON
 #|
 $JSON
 {
-  "YaVersion": "240",
+  "YaVersion": "239",
   "Source": "Form",
   "Properties": {
     "$Name": "Screen1",

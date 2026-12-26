@@ -26,14 +26,10 @@ function tempDir(prefix) {
   return fs.mkdtempSync(path.join(os.tmpdir(), prefix));
 }
 
-function upstreamYaVersion() {
-  const source = fs.readFileSync(
-    path.join(VENDOR, 'src', 'components', 'common', 'YaVersion.java'),
-    'utf8'
-  );
-  const match = source.match(/YOUNG_ANDROID_VERSION\s*=\s*(\d+)/);
-  assert.ok(match, 'YaVersion.java must declare YOUNG_ANDROID_VERSION');
-  return match[1];
+function compatibleYaVersion() {
+  // Hosted ai2.appinventor.mit.edu is at YaVersion 239; generated projects
+  // target it by default to avoid the "saved with a newer version" warning.
+  return '239';
 }
 
 test('init creates a metadata-accurate project and full Phase 5 round-trip works', () => {
@@ -74,7 +70,7 @@ test('init creates a metadata-accurate project and full Phase 5 round-trip works
   const parsed = parseScm(fs.readFileSync(screenPath, 'utf8'));
   assert.equal(parsed.formName, 'Screen1');
   assert.equal(parsed.formObject.Properties.Theme, 'Classic');
-  assert.equal(String(parsed.formObject.YaVersion), upstreamYaVersion());
+  assert.equal(String(parsed.formObject.YaVersion), compatibleYaVersion());
   assert.equal(String(parsed.formObject.Properties.$Version), String(form.version));
   assert.ok(parsed.formObject.Properties.Uuid);
   assert.deepEqual(parsed.formObject.Properties.$Components, []);
@@ -101,7 +97,7 @@ test('init creates a metadata-accurate project and full Phase 5 round-trip works
   const settings = parseScm(fs.readFileSync(settingsPath, 'utf8'));
   assert.equal(settings.formName, 'SettingsScreen');
   assert.equal(settings.formObject.Properties.Theme, 'Classic');
-  assert.equal(String(settings.formObject.YaVersion), upstreamYaVersion());
+  assert.equal(String(settings.formObject.YaVersion), compatibleYaVersion());
   assert.equal(String(settings.formObject.Properties.$Version), String(form.version));
   assert.notEqual(
     String(settings.formObject.Properties.Uuid),
@@ -147,6 +143,58 @@ test('init creates a metadata-accurate project and full Phase 5 round-trip works
   const yailSettings = runCli(['generate-yail', 'SettingsScreen', '--root', project]);
   assert.equal(yailSettings.status, 0, yailSettings.stderr);
   assert.ok(fs.existsSync(settingsPath.replace(/\.scm$/, '.yail')));
+});
+
+test('init and add-screen support explicit YaVersion overrides within vendored metadata', () => {
+  const tmp = tempDir('ai2cli-phase5-yaversion-');
+  const project = path.join(tmp, 'future-app');
+  const init = runCli([
+    'init',
+    project,
+    '--name',
+    'FutureApp',
+    '--ya-version',
+    '240',
+  ]);
+  assert.equal(init.status, 0, init.stderr + init.stdout);
+  const mainPath = path.join(project, 'src', 'com', 'example', 'futureapp', 'Screen1.scm');
+  assert.equal(
+    String(parseScm(fs.readFileSync(mainPath, 'utf8')).formObject.YaVersion),
+    '240'
+  );
+
+  const add = runCli([
+    'add-screen',
+    'SettingsScreen',
+    '--root',
+    project,
+    '--ya-version',
+    '240',
+  ]);
+  assert.equal(add.status, 0, add.stderr + add.stdout);
+  const settingsPath = path.join(
+    project,
+    'src',
+    'com',
+    'example',
+    'futureapp',
+    'SettingsScreen.scm'
+  );
+  assert.equal(
+    String(parseScm(fs.readFileSync(settingsPath, 'utf8')).formObject.YaVersion),
+    '240'
+  );
+
+  const tooNew = runCli([
+    'init',
+    path.join(tmp, 'too-new'),
+    '--name',
+    'TooNew',
+    '--ya-version',
+    '241',
+  ]);
+  assert.notEqual(tooNew.status, 0);
+  assert.match(tooNew.stderr, /Unsupported YaVersion 241/);
 });
 
 test('init refuses non-empty targets and invalid app or package identifiers', () => {

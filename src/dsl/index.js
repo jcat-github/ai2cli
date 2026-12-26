@@ -426,7 +426,7 @@ function resolveCompileTarget(targetArg) {
  * touching project configuration. Used by read-only CLI commands so a direct
  * .ai2 target never mutates the project.
  */
-function compileTargetInMemory(targetArg) {
+function compileTargetInMemory(targetArg, options = {}) {
   const resolved = resolveCompileTarget(targetArg);
   const parseCache = new Map();
   const screens = [];
@@ -451,7 +451,7 @@ function compileTargetInMemory(targetArg) {
       const entry =
         group.files.find((file) => path.basename(file) === `${group.screenName}.ai2`) ||
         group.files[0];
-      const registry = loadComponentRegistry(projectRoot);
+      const registry = loadComponentRegistry(projectRoot, { yaVersion: options.yaVersion });
       const compiled = compileScreen({
         screenName: group.screenName,
         files: group.files,
@@ -490,7 +490,7 @@ function compileTargetInMemory(targetArg) {
       (path.resolve(file) && files.includes(path.resolve(file))
         ? path.resolve(file)
         : files[0]);
-    const registry = loadComponentRegistry(projectRoot);
+    const registry = loadComponentRegistry(projectRoot, { yaVersion: options.yaVersion });
     const compiled = compileScreen({
       screenName,
       files,
@@ -584,7 +584,7 @@ async function compileTarget(targetArg, options = {}) {
       const entry = group.files.find(
         (file) => path.basename(file) === `${group.screenName}.ai2`
       ) || group.files[0];
-      const registry = loadComponentRegistry(projectRoot);
+      const registry = loadComponentRegistry(projectRoot, { yaVersion: options.yaVersion });
       const compiled = compileScreen({
         screenName: group.screenName,
         files: group.files,
@@ -622,7 +622,7 @@ async function compileTarget(targetArg, options = {}) {
     const entry = files.find(
       (f) => path.basename(f) === `${screenName}.ai2`
     ) || (path.resolve(file) && files.includes(path.resolve(file)) ? path.resolve(file) : files[0]);
-    const registry = loadComponentRegistry(projectRoot);
+    const registry = loadComponentRegistry(projectRoot, { yaVersion: options.yaVersion });
     const compiled = compileScreen({
       screenName,
       files,
@@ -723,4 +723,5 @@ module.exports = {
   compileDsl: compileTarget,
   renderBkyXml,
   screenFileCandidates,
+  listAi2Files,
 };

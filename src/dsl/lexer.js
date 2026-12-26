@@ -7,9 +7,11 @@ const { fail, findInvalidXmlChar, formatXmlCodePoint } = require('./shared');
 const TWO_CHAR_OPS = new Set(['..', '->', '=>', '==', '!=', '<=', '>=']);
 const SINGLE_CHAR_OPS = new Set('{}()[],:;.+-*/^=<>'.split(''));
 
-function tokenize(source, label) {
+function tokenize(source, label, options = {}) {
   const text = String(source == null ? '' : source);
   const tokens = [];
+  const comments = [];
+  const collectComments = Boolean(options.collectComments);
   const len = text.length;
   let i = 0;
   let line = 1;
@@ -42,14 +44,21 @@ function tokenize(source, label) {
       continue;
     }
     if (ch === '/' && text[i + 1] === '/') {
+      const l = line;
+      const c = col;
+      const start = i;
       while (i < len && text[i] !== '\n') {
         advance();
+      }
+      if (collectComments) {
+        comments.push({ kind: 'line', text: text.slice(start, i), line: l, col: c });
       }
       continue;
     }
     if (ch === '/' && text[i + 1] === '*') {
       const l = line;
       const c = col;
+      const start = i;
       advance();
       advance();
       let closed = false;
@@ -64,6 +73,9 @@ function tokenize(source, label) {
       }
       if (!closed) {
         error('Unterminated block comment', l, c);
+      }
+      if (collectComments) {
+        comments.push({ kind: 'block', text: text.slice(start, i), line: l, col: c });
       }
       continue;
     }
@@ -269,6 +281,9 @@ function tokenize(source, label) {
     error(`Unexpected character ${JSON.stringify(ch)}`, l, c);
   }
   push('EOF', '', line, col);
+  if (collectComments) {
+    tokens.comments = comments;
+  }
   return tokens;
 }
 

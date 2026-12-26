@@ -30,8 +30,8 @@ const NON_NEGATIVE_EDITOR_TYPES = new Set(['non_negative_integer', 'non_negative
 const BOOLEAN_EDITOR_TYPES = new Set(['boolean', 'visibility']);
 const NUMERIC_STRING_RE = /^[+-]?(?:(?:\d+(?:\.\d*)?)|(?:\.\d+))(?:[eE][+-]?\d+)?$/;
 
-function loadComponentRegistry(projectRoot) {
-  const metadata = loadScaffoldMetadata();
+function loadComponentRegistry(projectRoot, options = {}) {
+  const metadata = loadScaffoldMetadata(options);
   const components = new Map();
   for (const component of loadComponents()) {
     components.set(component.name, component);

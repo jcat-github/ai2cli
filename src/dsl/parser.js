@@ -15,11 +15,14 @@ const {
 const { tokenize } = require('./lexer');
 
 class Parser {
-  constructor(tokens, label) {
+  constructor(tokens, label, options = {}) {
     this.tokens = tokens;
     this.label = label;
     this.pos = 0;
     this.parenDepth = 0;
+    this.keepComments = Boolean(options.keepComments);
+    this.comments = tokens.comments || [];
+    this.commentIndex = 0;
   }
 
   peek(offset = 0) {
@@ -63,6 +66,32 @@ class Parser {
     }
   }
 
+  commentNodesBefore(tok) {
+    if (!this.keepComments) {
+      return [];
+    }
+    const nodes = [];
+    while (this.commentIndex < this.comments.length) {
+      const comment = this.comments[this.commentIndex];
+      if (
+        comment.line < tok.line ||
+        (comment.line === tok.line && comment.col < tok.col)
+      ) {
+        nodes.push({
+          kind: 'comment',
+          commentKind: comment.kind,
+          text: comment.text,
+          line: comment.line,
+          col: comment.col,
+        });
+        this.commentIndex++;
+        continue;
+      }
+      break;
+    }
+    return nodes;
+  }
+
   maybeSkipNewlinesInParens() {
     if (this.parenDepth > 0) {
       this.skipNewlines();
@@ -85,43 +114,74 @@ class Parser {
   parseProgram() {
     const imports = [];
     const decls = [];
+    const order = [];
     let screen = null;
     this.skipSeparators();
     while (!this.atEnd()) {
+      if (this.keepComments) {
+        for (const comment of this.commentNodesBefore(this.peek())) {
+          order.push({ kind: 'comment', node: comment });
+        }
+      }
       const tok = this.peek();
       if (tok.type !== 'IDENT') {
         this.error(tok, `Unexpected token ${JSON.stringify(tok.value || tok.type)} at top level`);
       }
       switch (tok.value) {
-        case 'import':
-          imports.push(this.parseImport());
+        case 'import': {
+          const node = this.parseImport();
+          imports.push(node);
+          order.push({ kind: 'import', node });
           break;
+        }
         case 'screen': {
           const decl = this.parseScreen();
           if (screen) {
             this.error(tok, 'Duplicate screen declaration in this file');
           }
           screen = decl;
+          order.push({ kind: 'screen', node: decl });
           break;
         }
-        case 'var':
-          decls.push(this.parseGlobal());
+        case 'var': {
+          const node = this.parseGlobal();
+          decls.push(node);
+          order.push({ kind: 'decl', node });
           break;
-        case 'to':
-          decls.push(this.parseProcedure());
+        }
+        case 'to': {
+          const node = this.parseProcedure();
+          decls.push(node);
+          order.push({ kind: 'decl', node });
           break;
-        case 'when':
-          decls.push(this.parseEvent());
+        }
+        case 'when': {
+          const node = this.parseEvent();
+          decls.push(node);
+          order.push({ kind: 'decl', node });
           break;
-        case 'raw_xml':
-          decls.push(this.parseRawTop());
+        }
+        case 'raw_xml': {
+          const node = this.parseRawTop();
+          decls.push(node);
+          order.push({ kind: 'decl', node });
           break;
+        }
         default:
           this.error(tok, `Unexpected top-level token "${tok.value}" (expected import, screen, var, to, when, or raw_xml)`);
       }
       this.skipSeparators();
     }
-    return { imports, screen, decls };
+    if (this.keepComments) {
+      for (const comment of this.commentNodesBefore(this.peek())) {
+        order.push({ kind: 'comment', node: comment });
+      }
+    }
+    const ast = { imports, screen, decls };
+    if (this.keepComments) {
+      ast.order = order;
+    }
+    return ast;
   }
 
   parseImport() {
@@ -404,10 +464,22 @@ class Parser {
     const seenKeys = new Set();
     this.skipNewlines();
     if (this.peek().type === closeType) {
+      if (this.keepComments) {
+        props.push(...this.commentNodesBefore(this.peek()));
+      }
       return props;
     }
     while (true) {
       this.skipNewlines();
+      if (this.keepComments) {
+        const comments = this.commentNodesBefore(this.peek());
+        if (comments.length > 0) {
+          props.push(...comments);
+        }
+      }
+      if (this.peek().type === closeType) {
+        break;
+      }
       const keyTok = this.expect('IDENT', 'property name');
       if (seenKeys.has(keyTok.value)) {
         this.error(keyTok, `Duplicate property "${keyTok.value}"`);
@@ -433,6 +505,9 @@ class Parser {
         continue;
       }
       break;
+    }
+    if (this.keepComments) {
+      props.push(...this.commentNodesBefore(this.peek()));
     }
     return props;
   }
@@ -536,8 +611,14 @@ class Parser {
     const components = [];
     this.skipSeparators();
     while (this.peek().type !== '}' && !this.atEnd()) {
+      if (this.keepComments) {
+        components.push(...this.commentNodesBefore(this.peek()));
+      }
       components.push(this.parseComponent());
       this.skipSeparators();
+    }
+    if (this.keepComments) {
+      components.push(...this.commentNodesBefore(this.peek()));
     }
     this.expect('}', 'closing "}" for component list');
     return components;
@@ -594,8 +675,14 @@ class Parser {
     const statements = [];
     this.skipSeparators();
     while (this.peek().type !== '}' && !this.atEnd()) {
+      if (this.keepComments) {
+        statements.push(...this.commentNodesBefore(this.peek()));
+      }
       statements.push(this.parseStatement());
       this.skipSeparators();
+    }
+    if (this.keepComments) {
+      statements.push(...this.commentNodesBefore(this.peek()));
     }
     this.expect('}', 'closing "}" for block');
     return statements;
@@ -1334,9 +1421,11 @@ class Parser {
   }
 }
 
-function parseModuleSource(source, label) {
-  const tokens = tokenize(source, label);
-  const parser = new Parser(tokens, label);
+function parseModuleSource(source, label, options = {}) {
+  const tokens = tokenize(source, label, {
+    collectComments: Boolean(options.keepComments),
+  });
+  const parser = new Parser(tokens, label, options);
   const ast = parser.parseProgram();
   Object.defineProperty(ast, 'sourceLines', {
     value: String(source == null ? '' : source).split(/\r?\n/),

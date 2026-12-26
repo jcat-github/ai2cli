@@ -1,7 +1,14 @@
 # DSL Improvements — Phased Implementation Plan
 
 Date: 2026-12-23
-Status: Proposed
+Status: Phases 1–5 complete; Phase 6 formatter complete, reverse decompiler not started
+
+## Completion Status
+
+- Phases 1–5 are implemented.
+- Verified on 2026-12-23 with `npm test`: 144 passed, 0 failed, 1 skipped (Chromium
+  executable unavailable).
+- Phase 6 formatter (`ai2cli fmt`) is implemented; the optional reverse decompiler is unstarted.
 
 ## Goal
 
@@ -110,7 +117,7 @@ Minimum boundaries:
 
 ## Phases
 
-### Phase 1 — Token-efficient CLI, state, and documentation (low risk)
+### Phase 1 — Token-efficient CLI, state, and documentation (low risk) — Complete
 
 Outcome: an agent can inspect a project and command help using a fraction of current output,
 without changing default behavior.
@@ -170,7 +177,7 @@ Exit criteria:
 - Existing default command output and tests remain unchanged.
 - Compact preview state excludes asset/watcher payloads.
 
-### Phase 2 — DSL-first live workflow (medium risk)
+### Phase 2 — DSL-first live workflow (medium risk) — Complete
 
 Outcome: editing a `.ai2` file under `ai2cli preview` recompiles the affected screen and pushes
 the updated form without a manual `compile` step.
@@ -211,7 +218,7 @@ Exit criteria:
 - Invalid `.ai2` edits report `generationError` without losing the last good form.
 - Existing `.scm`/`.bky` watches and `.ai2` auto-companion/import behavior remain intact.
 
-### Phase 3 — Local variables and scoped bindings (medium/high risk)
+### Phase 3 — Local variables and scoped bindings (medium/high risk) — Complete
 
 Outcome: procedures can use block-local variables without polluting screen globals.
 
@@ -254,7 +261,7 @@ Exit criteria:
 - Local values generate valid `.bky` and pass YAIL dry-run validation.
 - No global-variable leakage in emitted block names.
 
-### Phase 4 — Type annotations, inference, and diagnostics (medium risk)
+### Phase 4 — Type annotations, inference, and diagnostics (medium risk) — Complete
 
 Outcome: common list/text/number ambiguity is explicit, and typos produce actionable errors.
 
@@ -298,7 +305,7 @@ Exit criteria:
 - Type errors appear at the source location with the expected type and received type.
 - Existing alias behavior remains available.
 
-### Phase 5 — Authoring ergonomics (medium risk)
+### Phase 5 — Authoring ergonomics (medium risk) — Complete
 
 Outcome: common App Inventor patterns are shorter and less error-prone without requiring
 `raw_xml`.
@@ -340,7 +347,7 @@ Exit criteria:
 - Dimension helpers emit the same integers as their raw forms.
 - No runtime semantic change for existing apps.
 
-### Phase 6 — Formatter and reverse decompiler (large; optional after Phases 1–5)
+### Phase 6 — Formatter and reverse decompiler (large; optional; formatter complete, reverse decompiler not started)
 
 Outcome: `.ai2` has a canonical formatting surface, and existing projects can be migrated toward
 the DSL without hand-conversion.

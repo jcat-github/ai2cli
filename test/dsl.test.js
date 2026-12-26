@@ -10,6 +10,7 @@ const { parseScm } = require('../src/scm');
 const { compileTarget } = require('../src/dsl');
 const { loadScaffoldMetadata } = require('../src/scaffold');
 const { preflightBkyXml, MUTATION_REQUIRED_BLOCKS } = require('../src/harness');
+const { readZip } = require('../src/zip');
 
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'ai2cli.js');
@@ -273,6 +274,43 @@ when Web1.GotText(url, responseCode, responseType, responseContent) {
   assert.match(yail, /\(def \(p\$add /);
   assert.match(yail, /\(def \(p\$compute /);
   assert.match(yail, /\(def \(p\$double /);
+});
+
+test('compile targets hosted YaVersion by default and supports an explicit override', (t) => {
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    'screen Screen1() { Label(Name: "Display", Text: "hello") }\n'
+  );
+
+  const compiled = runCli(['compile', dir, '--strict']);
+  assert.equal(compiled.status, 0, compiled.stderr + compiled.stdout);
+  const scmPath = path.join(screenDir, 'Screen1.scm');
+  let parsed = parseScm(fs.readFileSync(scmPath, 'utf8'));
+  assert.equal(String(parsed.formObject.YaVersion), '239');
+
+  const overridden = runCli(['compile', dir, '--strict', '--ya-version', '240']);
+  assert.equal(overridden.status, 0, overridden.stderr + overridden.stdout);
+  parsed = parseScm(fs.readFileSync(scmPath, 'utf8'));
+  assert.equal(String(parsed.formObject.YaVersion), '240');
+
+  const tooNew = runCli(['compile', dir, '--strict', '--ya-version', '241']);
+  assert.notEqual(tooNew.status, 0);
+  assert.match(tooNew.stderr, /Unsupported YaVersion 241/);
+
+  const defaultAgain = runCli(['compile', dir, '--strict']);
+  assert.equal(defaultAgain.status, 0, defaultAgain.stderr + defaultAgain.stdout);
+  const outPath = path.join(dir, 'compat.aia');
+  const exported = runCli(['export', dir, '--out', outPath]);
+  assert.equal(exported.status, 0, exported.stderr + exported.stdout);
+  const entries = new Map(
+    readZip(fs.readFileSync(outPath))
+      .filter((entry) => !entry.isDirectory)
+      .map((entry) => [entry.name, entry.data])
+  );
+  const exportedScm = parseScm(entries.get('src/com/example/demo/Screen1.scm').toString('utf8'));
+  assert.equal(String(exportedScm.formObject.YaVersion), '239');
 });
 
 test('auto-merges Screen1.*.ai2 companions for a single file target', (t) => {
