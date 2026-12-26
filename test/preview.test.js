@@ -545,6 +545,127 @@ test('preview bridge serializes Companion /_values long polls and keeps processi
   }
 });
 
+test('preview bridge deduplicates duplicate pushScreen events without corrupting screen history', async () => {
+  const project = copySampleProject();
+  addSecondScreen(project.project);
+  const mock = await startMockCompanion({
+    hmacKey: 'emulator',
+    resetSeqOnVersion: false,
+    holdValuesMs: 5000,
+  });
+  const logs = [];
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    projectId: 'clock',
+    port: 0,
+    companionUrl: mock.url,
+    hmacKey: 'emulator',
+    watch: false,
+    log: (message) => logs.push(message),
+  });
+  const pushLogCount = (screen) =>
+    logs.filter((line) => line.includes(`[companion] pushScreen ${screen}`)).length;
+  const settleSwitches = () => bridge._companionSwitchChain;
+  const historyScreens = () => bridge._screenHistory.map((entry) => entry.screen);
+
+  try {
+    await bridge.start();
+    await waitFor(() => mock.state.posts.length >= 1, { label: 'initial YAIL push' });
+    await waitFor(() => mock.state.activeValues >= 1, { label: 'initial value poll' });
+
+    // pushScreen naming the already-current screen is a no-op.
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen1' }]);
+    await waitFor(() => pushLogCount('Screen1') >= 1, {
+      label: 'duplicate current-screen push',
+    });
+    await settleSwitches();
+    assert.equal(bridge.state.revision, 1);
+    assert.equal(mock.state.posts.length, 1);
+    assert.deepEqual(historyScreens(), []);
+
+    // The Companion emits the same navigation twice around the genuine switch.
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value poll before Screen2 switch',
+    });
+    mock.emitValues([
+      { type: 'pushScreen', status: 'OK', screen: 'Screen2' },
+      { type: 'pushScreen', status: 'OK', screen: 'Screen2' },
+    ]);
+    await waitFor(() => pushLogCount('Screen2') >= 2, {
+      label: 'duplicate Screen2 push entries',
+    });
+    await settleSwitches();
+    await waitFor(
+      () => bridge.state.screen === 'Screen2' && mock.state.posts.length >= 2,
+      { label: 'single Screen2 switch' }
+    );
+    assert.equal(bridge.state.revision, 2, 'duplicate push must not rebuild twice');
+    assert.equal(mock.state.posts.length, 2, 'duplicate push must not push twice');
+    assert.deepEqual(historyScreens(), ['Screen1']);
+    assert.match(mock.state.posts[1].code, /Screen2/);
+
+    // A duplicate current-screen push after the switch still does not rebuild.
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value poll before duplicate current push',
+    });
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen2' }]);
+    await waitFor(() => pushLogCount('Screen2') >= 3, {
+      label: 'duplicate current Screen2 push',
+    });
+    await settleSwitches();
+    assert.equal(bridge.state.revision, 2);
+    assert.equal(mock.state.posts.length, 2);
+    assert.deepEqual(historyScreens(), ['Screen1']);
+
+    // A genuine push back to Screen1 gives two real history entries.
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value poll before Screen1 switch',
+    });
+    mock.emitValues([{ type: 'pushScreen', status: 'OK', screen: 'Screen1' }]);
+    await waitFor(() => pushLogCount('Screen1') >= 2, {
+      label: 'genuine Screen1 push',
+    });
+    await settleSwitches();
+    await waitFor(
+      () => bridge.state.screen === 'Screen1' && mock.state.posts.length >= 3,
+      { label: 'genuine Screen1 switch' }
+    );
+    assert.equal(bridge.state.revision, 3);
+    assert.deepEqual(historyScreens(), ['Screen1', 'Screen2']);
+
+    // popScreen must walk the real history: Screen1 -> Screen2 -> original Screen1.
+    // A duplicate history entry would make the second pop land on Screen2 again.
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value poll before first popScreen',
+    });
+    mock.emitValues([{ type: 'popScreen', status: 'OK' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen2' && mock.state.posts.length >= 4,
+      { label: 'first popScreen to Screen2' }
+    );
+    assert.equal(bridge.state.revision, 4);
+    assert.deepEqual(historyScreens(), ['Screen1']);
+
+    await waitFor(() => mock.state.activeValues >= 1, {
+      label: 'value poll before second popScreen',
+    });
+    mock.emitValues([{ type: 'popScreen', status: 'OK' }]);
+    await waitFor(
+      () => bridge.state.screen === 'Screen1' && mock.state.posts.length >= 5,
+      { label: 'second popScreen to Screen1' }
+    );
+    assert.equal(bridge.state.revision, 5);
+    assert.deepEqual(historyScreens(), []);
+    assert.equal(mock.state.errors.length, 0, mock.state.errors.join('; '));
+  } finally {
+    await bridge.stop();
+    await mock.close();
+  }
+});
+
 test('preview bridge preserves sequence state and /_values polling across reconnect', async () => {
   const project = copySampleProject();
   addSecondScreen(project.project);
