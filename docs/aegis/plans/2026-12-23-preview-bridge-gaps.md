@@ -1,7 +1,7 @@
 # Preview/Bridge Gaps — Gap Register And Follow-Up Phases
 
 Date: 2026-12-23
-Status: Complete — Phase PB-1 (PB-1, PB-6), Phase PB-2 (PB-2, PB-3), and Phase PB-3 (PB-4, PB-5) implemented 2026-12-26. Manual USB direct smoke on a real Companion/device passed 2026-12-26 (Companion 2.81 on HONOR ELI-NX9, Android 17); LAN Legacy real-device smoke remains an optional manual run.
+Status: Complete — Phase PB-1 (PB-1, PB-6), Phase PB-2 (PB-2, PB-3), and Phase PB-3 (PB-4, PB-5) implemented 2026-12-26. Manual USB direct and LAN Legacy real-device smokes passed 2026-12-26 on HONOR ELI-NX9 (Android 17) with Companion 2.81.
 
 ## Goal
 
@@ -278,6 +278,8 @@ Verification (2026-12-26, Node v26.13.1, linux-x64):
 | `npm test` | 205 tests, 197 pass, 0 fail, 8 skipped (Chromium, gated real-build, gated harness) |
 | Real-mode failure path (`--companion-url http://127.0.0.1:1 --step-timeout-ms 500`) | exit 1, structured JSON error report, clean cleanup, no hang |
 | Real-mode USB direct smoke on device (`--real`, `--manual-timeout-ms 300000`) | exit 0, 17/17 checks on HONOR ELI-NX9 (Android 17) with Companion 2.81: connect/push rev1, pushScreen Screen2, popScreen Screen1, reconnect + expected Invalid Seq recovery, post-reconnect pushScreen; `connected`/`pollHealthy` true, no errors |
+| Real-mode LAN Legacy smoke via `preview --lan --code abcdef` | registration received with key = SHA1(`abcdef`), `ipaddr=192.168.99.133`, `webrtc=false`; bridge connected, pushed, and processed `pushScreen`/`popScreen`; `pollHealthy` true, no `lastError`/`generationError` |
+| Real-mode LAN Legacy harness (`--companion-url http://192.168.99.133:8001 --legacy --hmac-key abcdef`) | exit 0, 17/17 checks in 13.7 s: connect/push rev1, pushScreen Screen2, popScreen Screen1, reconnect with no seq recovery (`lastRecoveryReason` null), post-reconnect event; `connected`/`pollHealthy` true, no errors |
 | `git diff --check` | clean |
 
 Manual USB direct smoke passed on 2026-12-26 on HONOR ELI-NX9 (Android 17) with Companion
@@ -286,11 +288,20 @@ call `await bridge.start()`, so the bridge never started and the harness waited 
 After adding the start call, the real-mode harness completed connect -> button event -> screen
 switch -> subsequent event -> reconnect -> post-reconnect event with all 17 checks true.
 
-Residual limits: LAN Legacy real-device smoke was not executed here (covered by the
-protocol-faithful mock `--legacy` run); real mode still assumes the default sample project's
-`Button1` handler shape for its manual navigation prompts. An active `adb forward tcp:8001`
-conflicts with the default test suite's fixed local port; remove the forward before running
-`npm test`.
+LAN Legacy real-device smoke also passed on 2026-12-26, in two parts: a full
+`ai2cli preview --lan --code abcdef` run verified rendezvous registration and
+push/poll/screen-switch behavior, and a real-device harness run
+(`--companion-url http://192.168.99.133:8001 --legacy --hmac-key abcdef`) verified the full
+connect -> button event -> screen switch -> subsequent event -> reconnect -> post-reconnect
+event flow with no legacy sequence recovery. Prerequisites recorded in
+`docs/COMPANION_PROTOCOL.md` §7.3: a rendezvous endpoint must be reachable when Companion
+enters the code (otherwise error 1103 or timeout), and a new bridge/harness process needs a
+fresh Companion legacy session (fully restart Companion and re-enter the code) because the
+legacy sequence persists and a fresh bridge starts at `seq=1`.
+
+Residual limits: real mode still assumes the default sample project's `Button1` handler shape
+for its manual navigation prompts. An active `adb forward tcp:8001` conflicts with the default
+test suite's fixed local port; remove the forward before running `npm test`.
 
 ## Compatibility And Risks
 

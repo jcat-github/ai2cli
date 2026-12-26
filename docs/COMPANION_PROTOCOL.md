@@ -534,6 +534,17 @@ session and do not call it again mid-session. `ai2cli` logs are prefixed with `[
    State shows `companion.connected:false` and the same text in `companion.lastError`; pushes
    pause. Re-checking Legacy and re-entering the code restores the connection.
 
+Before starting a new bridge or harness process, put the Companion in a fresh legacy session:
+fully restart the Companion app, check **Use Legacy Connection**, and enter the code while a
+rendezvous endpoint is reachable (for example the running `ai2cli preview ... --lan` server).
+The Companion ignores entering the same code again within one app process, and legacy
+`/_getversion` does not reset its sequence counter, so an already-used legacy session keeps its
+old sequence; a fresh bridge starts at `seq=1` and its pushes are rejected with
+`Security Error: Invalid Seq`. The Companion launcher also posts its rendezvous registration
+when the code is entered, so without a reachable endpoint it shows error 1103 or times out.
+For a harness-only run, that endpoint can be a minimal compatible rendezvous stub or
+`ai2cli preview ... --lan --no-push`; the harness itself drives the Companion HTTPD directly.
+
 To drive the Companion HTTPD directly without the rendezvous step, use
 `node scripts/verify-preview-companion.js --companion-url http://<phone-ip>:8001 --legacy --hmac-key abcdef`.
 That still requires **Use Legacy Connection** on the Companion and exercises push/poll/reconnect
