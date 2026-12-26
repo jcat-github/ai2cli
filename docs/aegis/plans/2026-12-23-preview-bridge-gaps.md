@@ -1,7 +1,7 @@
 # Preview/Bridge Gaps — Gap Register And Follow-Up Phases
 
 Date: 2026-12-23
-Status: Complete — Phase PB-1 (PB-1, PB-6), Phase PB-2 (PB-2, PB-3), and Phase PB-3 (PB-4, PB-5) implemented 2026-12-26. One operator-only item remains: a live USB direct smoke run on a real Companion/device (no device was available in this environment).
+Status: Complete — Phase PB-1 (PB-1, PB-6), Phase PB-2 (PB-2, PB-3), and Phase PB-3 (PB-4, PB-5) implemented 2026-12-26. Manual USB direct smoke on a real Companion/device passed 2026-12-26 (Companion 2.81 on HONOR ELI-NX9, Android 17); LAN Legacy real-device smoke remains an optional manual run.
 
 ## Goal
 
@@ -246,7 +246,7 @@ Files: `test/preview.test.js`, optional integration script under `scripts/`, `RE
 
 ### Phase PB-3 Results
 
-Implemented 2026-12-26 on branch `main` (commits `ad4798b`, `d76fccd`).
+Implemented 2026-12-26 on branch `main` (commits `ad4798b`, `d76fccd`, `608cb72`).
 
 - **PB-4** — Added the regression test
   `preview bridge deduplicates duplicate pushScreen events without corrupting screen history`
@@ -277,13 +277,20 @@ Verification (2026-12-26, Node v26.13.1, linux-x64):
 | `AI2CLI_PREVIEW_COMPANION_INTEGRATION=1 node --test test/preview-companion-harness.test.js` | 6 tests, 6 pass, 0 fail |
 | `npm test` | 205 tests, 197 pass, 0 fail, 8 skipped (Chromium, gated real-build, gated harness) |
 | Real-mode failure path (`--companion-url http://127.0.0.1:1 --step-timeout-ms 500`) | exit 1, structured JSON error report, clean cleanup, no hang |
+| Real-mode USB direct smoke on device (`--real`, `--manual-timeout-ms 300000`) | exit 0, 17/17 checks on HONOR ELI-NX9 (Android 17) with Companion 2.81: connect/push rev1, pushScreen Screen2, popScreen Screen1, reconnect + expected Invalid Seq recovery, post-reconnect pushScreen; `connected`/`pollHealthy` true, no errors |
 | `git diff --check` | clean |
 
-Remaining gap (environment, not a demonstrated code defect): the plan's "Manual USB direct
-smoke check passes on an available device" was not executed because no Companion/device was
-available here. Real-mode success-path and the documented checklist need one live USB run;
-real mode also assumes the default sample project's `Button1` handler shape for its manual
-navigation prompts.
+Manual USB direct smoke passed on 2026-12-26 on HONOR ELI-NX9 (Android 17) with Companion
+2.81. The live run caught and fixed a real-mode defect (commit `608cb72`): `runReal()` did not
+call `await bridge.start()`, so the bridge never started and the harness waited until timeout.
+After adding the start call, the real-mode harness completed connect -> button event -> screen
+switch -> subsequent event -> reconnect -> post-reconnect event with all 17 checks true.
+
+Residual limits: LAN Legacy real-device smoke was not executed here (covered by the
+protocol-faithful mock `--legacy` run); real mode still assumes the default sample project's
+`Button1` handler shape for its manual navigation prompts. An active `adb forward tcp:8001`
+conflicts with the default test suite's fixed local port; remove the forward before running
+`npm test`.
 
 ## Compatibility And Risks
 
