@@ -1,0 +1,223 @@
+{
+  "schema": 1,
+  "description": "Per-JAR license catalog for the OSS-only ai2cli buildserver toolchain archive.",
+  "licenseTexts": {
+    "Apache-2.0.txt": "Apache License 2.0 (SPDX)",
+    "MIT.txt": "MIT License (SPDX)",
+    "BSD-3-Clause.txt": "BSD 3-Clause License (SPDX)",
+    "EPL-2.0.txt": "Eclipse Public License 2.0 (SPDX)",
+    "CDDL-1.0.txt": "Common Development and Distribution License 1.0 (SPDX)",
+    "CDDL-1.1.txt": "Common Development and Distribution License 1.1 (SPDX)",
+    "Bouncy-Castle-Licence.txt": "Bouncy Castle Licence",
+    "args4j-LICENSE.txt": "args4j MIT license",
+    "JSON-LICENSE.txt": "JSON License",
+    "dd-plist-LICENSE.txt": "dd-plist MIT license"
+  },
+  "jars": {
+    "BuildServer.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "MIT App Inventor buildserver, repackaged without Android SDK resources"
+    },
+    "CommonConstants.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "MIT App Inventor common constants"
+    },
+    "CommonUtils.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "MIT App Inventor common utilities"
+    },
+    "CommonVersion.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "MIT App Inventor common version"
+    },
+    "activation-1.1.jar": {
+      "spdx": "CDDL-1.0",
+      "licenseText": "CDDL-1.0.txt",
+      "provenance": "JavaBeans Activation Framework 1.1 (Sun/Oracle), CDDL 1.0"
+    },
+    "aopalliance-repackaged-2.6.1.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "HK2 aopalliance-repackaged 2.6.1"
+    },
+    "args4j-2.0.18.jar": {
+      "spdx": "MIT",
+      "licenseText": "args4j-LICENSE.txt",
+      "provenance": "args4j 2.0.18"
+    },
+    "bcpkix-jdk15on-149.jar": {
+      "spdx": "Bouncy-Castle-Licence",
+      "licenseText": "Bouncy-Castle-Licence.txt",
+      "provenance": "Bouncy Castle PKIX/CMS 1.49"
+    },
+    "bcprov-jdk15on-149.jar": {
+      "spdx": "Bouncy-Castle-Licence",
+      "licenseText": "Bouncy-Castle-Licence.txt",
+      "provenance": "Bouncy Castle provider 1.49"
+    },
+    "builder-1.3.0.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools builder 1.3.0"
+    },
+    "builder-model-1.3.0.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools builder-model 1.3.0"
+    },
+    "common-24.3.0.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools common 24.3.0"
+    },
+    "commons-io-2.0.1.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Apache Commons IO 2.0.1"
+    },
+    "dd-plist.jar": {
+      "spdx": "MIT",
+      "licenseText": "dd-plist-LICENSE.txt",
+      "provenance": "dd-plist"
+    },
+    "ecj-3.23.0.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Eclipse Compiler for Java 3.23.0"
+    },
+    "grizzly-framework-2.4.4.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Grizzly framework 2.4.4"
+    },
+    "grizzly-http-2.4.4.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Grizzly HTTP 2.4.4"
+    },
+    "grizzly-http-server-2.4.4.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Grizzly HTTP server 2.4.4"
+    },
+    "guava-14.0.1.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Guava 14.0.1"
+    },
+    "hk2-api-2.6.1.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "HK2 API 2.6.1"
+    },
+    "hk2-locator-2.6.1.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "HK2 locator 2.6.1"
+    },
+    "hk2-utils-2.6.1.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "HK2 utilities 2.6.1"
+    },
+    "jakarta.annotation-api-1.3.5.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jakarta Annotations API 1.3.5"
+    },
+    "jakarta.inject-2.6.1.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jakarta Inject 2.6.1"
+    },
+    "jakarta.validation-api-2.0.2.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Jakarta Bean Validation API 2.0.2"
+    },
+    "jakarta.ws.rs-api-2.1.6.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jakarta RESTful Web Services API 2.1.6"
+    },
+    "javassist-3.29.2-GA.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Javassist 3.29.2-GA (Apache-2.0 option from its triple license)"
+    },
+    "jaxb-api-2.1.jar": {
+      "spdx": "CDDL-1.0",
+      "licenseText": "CDDL-1.0.txt",
+      "provenance": "JAXB API 2.1 (Sun/Oracle), CDDL 1.0"
+    },
+    "jersey-client-2.41.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jersey client 2.41"
+    },
+    "jersey-common-2.41.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jersey common 2.41"
+    },
+    "jersey-container-grizzly2-http-2.41.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jersey Grizzly2 container 2.41"
+    },
+    "jersey-hk2-2.41.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jersey HK2 injection 2.41"
+    },
+    "jersey-server-2.41.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "Jersey server 2.41"
+    },
+    "jettison-1.5.4.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Jettison 1.5.4"
+    },
+    "json.jar": {
+      "spdx": "JSON",
+      "licenseText": "JSON-LICENSE.txt",
+      "provenance": "JSON in Java (org.json), JSON License"
+    },
+    "layoutlib-api-24.3.0.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools layoutlib-api 24.3.0"
+    },
+    "mail-1.4.jar": {
+      "spdx": "CDDL-1.0",
+      "licenseText": "CDDL-1.0.txt",
+      "provenance": "JavaMail 1.4 (Sun/Oracle), CDDL 1.0"
+    },
+    "osgi-resource-locator-1.0.3.jar": {
+      "spdx": "EPL-2.0",
+      "licenseText": "EPL-2.0.txt",
+      "provenance": "OSGi resource locator 1.0.3"
+    },
+    "sdk-common-24.3.0.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools sdk-common 24.3.0"
+    },
+    "sdklib.jar": {
+      "spdx": "Apache-2.0",
+      "licenseText": "Apache-2.0.txt",
+      "provenance": "Android SDK tools sdklib"
+    },
+    "stax-api-1.0-2.jar": {
+      "spdx": "CDDL-1.0",
+      "licenseText": "CDDL-1.0.txt",
+      "provenance": "StAX API 1.0-2 (Sun/Oracle), CDDL 1.0"
+    }
+  }
+}

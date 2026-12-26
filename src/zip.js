@@ -195,7 +195,7 @@ function createZip(entries) {
   return Buffer.concat([...localChunks, centralDirectory, eocd]);
 }
 
-function readCentralEntry(buffer, offset, limit, isZip64Unsupported) {
+function readCentralEntry(buffer, offset, limit, isZip64Unsupported, options = {}) {
   if (offset + 46 > limit) {
     throw new Error('Invalid ZIP archive: truncated central directory entry');
   }
@@ -243,7 +243,12 @@ function readCentralEntry(buffer, offset, limit, isZip64Unsupported) {
   }
   if (hostSystem === 3) {
     if (isDirectory && fileType !== 0 && fileType !== 0o040000) {
-      throw new Error(`Unsafe ZIP entry: unexpected directory mode (${name})`);
+      // Maven-built JARs commonly record directory entries with a regular-file
+      // mode. Directory entries are ignored by extraction, so callers that only
+      // inspect metadata may opt in to tolerating that inconsistency.
+      if (!options.allowDirectoryModeMismatch) {
+        throw new Error(`Unsafe ZIP entry: unexpected directory mode (${name})`);
+      }
     }
     if (!isDirectory && fileType !== 0 && fileType !== 0o100000) {
       throw new Error(`Unsafe ZIP entry: non-regular file entries are not allowed (${name})`);
@@ -271,7 +276,7 @@ function readCentralEntry(buffer, offset, limit, isZip64Unsupported) {
  * @param {Buffer|Uint8Array} input
  * @returns {Array<{name: string, isDirectory: boolean, data: Buffer, method: number, compressedSize: number, uncompressedSize: number}>}
  */
-function readZip(input) {
+function readZip(input, options = {}) {
   if (!input || typeof input.length !== 'number') {
     throw new TypeError('readZip expects a Buffer or Uint8Array');
   }
@@ -319,7 +324,13 @@ function readZip(input) {
   const seenNames = new Set();
   let cursor = centralOffset;
   for (let i = 0; i < totalEntries; i++) {
-    const parsed = readCentralEntry(buffer, cursor, centralOffset + centralSize, (value) => value === MAX_UINT32);
+    const parsed = readCentralEntry(
+      buffer,
+      cursor,
+      centralOffset + centralSize,
+      (value) => value === MAX_UINT32,
+      options
+    );
     if (seenNames.has(parsed.entry.name)) {
       throw new Error(`Invalid ZIP archive: duplicate entry name (${parsed.entry.name})`);
     }

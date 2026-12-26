@@ -90,13 +90,17 @@ function buildMainArgs(options = {}) {
 
 function buildJavaCommand(options = {}) {
   const libDir = path.join(options.toolchainDir, 'run', 'lib');
+  let classpath = path.join(libDir, '*');
+  if (options.sdkClasspathDir) {
+    classpath += `${path.delimiter}${path.resolve(options.sdkClasspathDir)}`;
+  }
   return {
     java: options.javaPath,
     args: [
       '-Djava.awt.headless=true',
       '-Dfile.encoding=UTF-8',
       '-cp',
-      path.join(libDir, '*'),
+      classpath,
       MAIN_CLASS,
       ...buildMainArgs(options),
     ],
@@ -355,6 +359,7 @@ async function buildProject(options = {}) {
       ext,
       userName: options.userName || 'ai2cli',
       dexCacheDir,
+      sdkClasspathDir: options.sdkClasspathDir,
     });
     const env = buildChildEnv(javaPath, options.env);
     log(`Running buildserver (${ext}) with ${javaPath}...`);

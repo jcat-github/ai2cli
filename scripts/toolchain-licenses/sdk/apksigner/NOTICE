@@ -1,0 +1,5 @@
+apksigner.jar is built from the Android Open Source Project apksig library
+(platform/tools/apksig). Copyright (C) The Android Open Source Project.
+Licensed under the Apache License, Version 2.0 (see LICENSE in this directory).
+ai2cli does not redistribute this binary; it is part of the external Android SDK
+payload supplied separately by the user.

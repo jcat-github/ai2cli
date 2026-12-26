@@ -156,6 +156,18 @@ test('buildJavaCommand uses headless JVM args, wildcard classpath, and Main', ()
   ]);
 });
 
+test('buildJavaCommand appends an external SDK classpath directory after run/lib/*', () => {
+  const command = buildJavaCommand({
+    toolchainDir: '/toolchain/buildserver',
+    javaPath: '/jdk/bin/java',
+    inputZipFile: '/in/project.aia',
+    outputDir: '/out',
+    ext: 'apk',
+    sdkClasspathDir: '/sdk-payload',
+  });
+  assert.equal(command.args[3], `/toolchain/buildserver/run/lib/*${path.delimiter}/sdk-payload`);
+});
+
 test('CLI parser accepts build flags and rejects conflicting formats', () => {
   const defaults = parseArgs(['build', 'some-project']);
   assert.deepEqual(defaults.positional, ['build', 'some-project']);
