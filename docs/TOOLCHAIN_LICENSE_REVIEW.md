@@ -173,6 +173,10 @@ their hashes are recorded in `manifest.json.sdkPayload.entries`. The archive's
 `BuildServer.jar` hashes, the full file list with SHA-256 hashes, the removed entry list, the
 per-JAR license gate status, and the required external SDK payload metadata.
 
+Archive bytes and archive SHA-256 vary slightly between packaging runs because `generatedAt`
+and ZIP timestamps are embedded; the manifest's per-file SHA-256 records identify the actual
+content, and the release workflow records the checksum of the published archive it uploads.
+
 ### Real-build parity with the split
 
 Extracted the OSS archive to a temporary directory and ran:
@@ -210,7 +214,48 @@ resolves through the external classpath directory.
   with the user's SDK source (existing local SDK, official SDK repository after acceptance, or
   user-provided archive). Component notices for `d8`, `bundletool`, `apksigner`, and the native
   SDK tools are included under `licenses/sdk/` for the separately supplied payload.
+- **License acceptance UX:** when an install needs SDK components and no `--sdk` or
+  `ANDROID_HOME`/`ANDROID_SDK_ROOT` source is present, an interactive terminal shows the Android
+  SDK License notice and asks `Accept Android SDK License? [y/N]` (default No). Only an explicit
+  `y` proceeds to `sdkmanager` and Google's official SDK repository. `--accept-android-sdk-license`
+  exists for non-interactive/CI installs; without it, a non-TTY install fails with an actionable
+  message. No SDK binary is bundled or mirrored by ai2cli in either path.
 - **Residual note:** native SDK tool component-level licenses for `aapt`/`aapt2`/`zipalign`,
   `libc++.so`, and `libwinpthread-1.dll` remain documented by AOSP/LLVM/mingw-w64 provenance
   notices rather than extracted per-binary license files; this does not affect the OSS archive
   because those binaries are not included.
+
+## Phase 3 Variant And Dependency-Trim Re-Verification (2026-12-26)
+
+The split design is unchanged; Phase 3 adds an `apk` variant and trims unused runtime JARs.
+
+- Both variants publish the same repackaged OSS `BuildServer.jar`
+  (SHA-256 `dec08ab2bd9634d7105e7fd9196ab9a9f1402fa42a73cd90260ba32dbe5fca21`). The
+  `apk` archive declares `capabilities: ["apk"]`; the `full` archive declares
+  `capabilities: ["apk", "aab"]`.
+- The `apk` external SDK payload keeps only `files/android.jar`, `tools/d8.jar`,
+  `tools/apksigner.jar`, `tools/org.apache.http.legacy.jar`, and the host platform
+  `tools/<host>/` aapt/aapt2/zipalign binaries plus native libraries. It drops
+  `tools/bundletool.jar`, legacy `tools/dx.jar`, and non-host platform tools; every dropped
+  source entry's path, byte count, and SHA-256 is recorded in `manifest.json` under
+  `sdkPayload.removedEntries`, and all 17 source SDK entries are hashed under
+  `sdkPayload.sourceEntries`.
+- 21 unused `run/lib` JARs (buildserver HTTP-server, iOS/XML, and mail stacks) are excluded
+  from both variants after JVM class-load traces and recursive `jdeps` evidence on real APK
+  and AAB builds; their source hashes are recorded in `manifest.json` under `excludedJars`.
+  No upstream class code was edited and no Android SDK binary was added.
+- The license gate still passes: packaging refuses SDK binary leaks or missing per-JAR
+  coverage for the 20 included JARs, and the released archives contain no `tools/`,
+  `android.jar`, `d8`/`apksigner`/`bundletool`/`dx` JARs, `aapt`/`aapt2`/`zipalign`, or native
+  SDK libraries. SDK component notices under `licenses/sdk/` remain in the archive for the
+  externally supplied payload; the `apk` variant simply does not require the `bundletool` or
+  `dx` binaries.
+- Measured linux-x64 output: `apk` archive 40,791,774 bytes (unpacked 42,188,884 bytes, 62
+  files), external SDK payload 59,532,160 bytes / 8 files; `full` archive 40,791,601 bytes
+  (unpacked 42,188,307 bytes, 62 files), external SDK payload 108,204,211 bytes / 17 files.
+  Real trimmed-toolchain builds produced APK 3,773,982 bytes / 442 entries and AAB 3,524,064
+  bytes / 425 entries with `apksigner`, `zipalign`, `aapt2`, and `bundletool` checks passing,
+  including an extension-containing project.
+- **Gate disposition:** unchanged. The OSS archives remain cleared for the split packaging
+  path on the recorded evidence; the external Android SDK payload is still not redistributed.
+  Public release should still receive counsel sign-off.

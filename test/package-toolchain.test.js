@@ -52,6 +52,7 @@ function makeFixtureSource(options = {}) {
     { name: 'tools/org.apache.http.legacy.jar', data: Buffer.from('FAKE-HTTP-LEGACY') },
     { name: 'tools/linux/aapt2', data: Buffer.from('FAKE-AAPT2') },
     { name: 'tools/linux/lib64/libc++.so', data: Buffer.from('FAKE-LIBCXX') },
+    ...(options.extraBuildServerEntries || []),
   ];
   const originalBuildServer = makeJar(buildServerEntries);
   fs.writeFileSync(path.join(libDir, 'BuildServer.jar'), originalBuildServer);
@@ -70,6 +71,9 @@ function makeFixtureSource(options = {}) {
   );
   if (options.extraJar) {
     fs.writeFileSync(path.join(libDir, options.extraJar.name), options.extraJar.data);
+  }
+  for (const extra of options.extraJars || []) {
+    fs.writeFileSync(path.join(libDir, extra.name), extra.data);
   }
 
   fs.copyFileSync(path.join(REPO_ROOT, 'LICENSE'), path.join(root, 'licenses', 'appinventor-LICENSE.txt'));
@@ -137,7 +141,9 @@ test('package-toolchain parseArgs validates options', () => {
   assert.equal(parsed.sdkOutDir, '/tmp/sdk');
   assert.equal(parsed.platform, 'linux-x64');
   assert.equal(parsed.upstreamCommit, 'abc123');
-  assert.throws(() => parseArgs(['--variant', 'apk']), /Unsupported variant/);
+  assert.equal(parseArgs(['--variant', 'apk']).variant, 'apk');
+  assert.equal(parseArgs(['--variant', 'full']).variant, 'full');
+  assert.throws(() => parseArgs(['--variant', 'nope']), /Unsupported variant/);
   assert.throws(() => parseArgs(['--out']), /requires a value/);
 });
 
@@ -252,6 +258,182 @@ test('packageToolchain writes OSS archive, manifest, SBOM, and external SDK over
   const record = report.manifest.files.find((entry) => entry.path === 'run/lib/BuildServer.jar');
   assert.equal(record.sha256, sha256(repackedJar.data));
   assert.ok(names.includes('manifest.json'));
+});
+
+test('packageToolchain apk variant keeps only APK SDK entries and records source/removed hashes', () => {
+  const source = makeFixtureSource({
+    extraBuildServerEntries: [
+      { name: 'tools/mac/aapt2', data: Buffer.from('FAKE-MAC-AAPT2') },
+      { name: 'tools/windows/zipalign', data: Buffer.from('FAKE-WIN-ZIPALIGN') },
+    ],
+  });
+  const fullReport = packageToolchain({
+    sourceDir: source.root,
+    outPath: path.join(source.root, 'full.zip'),
+    sdkOutDir: path.join(source.root, 'full-sdk'),
+    catalogPath: source.catalogPath,
+    licenseRoot: LICENSE_ROOT,
+    variant: 'full',
+    platform: 'linux-x64',
+  });
+  const report = packageToolchain({
+    sourceDir: source.root,
+    outPath: path.join(source.root, 'apk.zip'),
+    sdkOutDir: source.sdkOutDir,
+    catalogPath: source.catalogPath,
+    licenseRoot: LICENSE_ROOT,
+    variant: 'apk',
+    platform: 'linux-x64',
+  });
+  assert.equal(report.ok, true);
+  assert.equal(report.manifest.variant, 'apk');
+  assert.deepEqual(report.manifest.capabilities, ['apk']);
+  assert.equal(report.manifest.licenseGate.passed, true);
+
+  // BuildServer.jar is one common artifact across variants.
+  assert.equal(report.manifest.buildServer.sha256, fullReport.manifest.buildServer.sha256);
+  assert.equal(report.manifest.sourceBuildServerSha256, fullReport.manifest.sourceBuildServerSha256);
+
+  const sourcePaths = report.manifest.sdkPayload.sourceEntries.map((entry) => entry.path).sort();
+  assert.deepEqual(sourcePaths, [
+    'files/android.jar',
+    'tools/apksigner.jar',
+    'tools/bundletool.jar',
+    'tools/d8.jar',
+    'tools/dx.jar',
+    'tools/linux/aapt2',
+    'tools/linux/lib64/libc++.so',
+    'tools/mac/aapt2',
+    'tools/org.apache.http.legacy.jar',
+    'tools/windows/zipalign',
+  ]);
+  for (const entry of report.manifest.sdkPayload.sourceEntries) {
+    assert.match(entry.sha256, /^[0-9a-f]{64}$/);
+    assert.equal(
+      report.manifest.sdkPayload.entries.some((kept) => kept.path === entry.path) ||
+        report.manifest.sdkPayload.removedEntries.some((removed) => removed.path === entry.path),
+      true,
+      `source entry must be either kept or recorded as removed: ${entry.path}`
+    );
+  }
+  assert.deepEqual(
+    report.manifest.sdkPayload.entries.map((entry) => entry.path).sort(),
+    [
+      'files/android.jar',
+      'tools/apksigner.jar',
+      'tools/d8.jar',
+      'tools/linux/aapt2',
+      'tools/linux/lib64/libc++.so',
+      'tools/org.apache.http.legacy.jar',
+    ]
+  );
+  const removed = report.manifest.sdkPayload.removedEntries;
+  assert.deepEqual(
+    removed.map((entry) => entry.path).sort(),
+    [
+      'tools/bundletool.jar',
+      'tools/dx.jar',
+      'tools/mac/aapt2',
+      'tools/windows/zipalign',
+    ]
+  );
+  const reasons = Object.fromEntries(removed.map((entry) => [entry.path, entry.reason]));
+  assert.equal(reasons['tools/bundletool.jar'], 'aab-only');
+  assert.equal(reasons['tools/dx.jar'], 'legacy-dx-unused');
+  assert.equal(reasons['tools/mac/aapt2'], 'non-host-platform');
+  assert.equal(reasons['tools/windows/zipalign'], 'non-host-platform');
+  assert.equal(
+    report.manifest.sdkPayload.removedBytes,
+    removed.reduce((total, entry) => total + entry.bytes, 0)
+  );
+  assert.equal(fullReport.manifest.sdkPayload.removedEntries.length, 0);
+  assert.equal(
+    fullReport.manifest.sdkPayload.entries.length,
+    fullReport.manifest.sdkPayload.sourceEntries.length
+  );
+
+  const sdkFiles = fs
+    .readdirSync(source.sdkOutDir, { recursive: true })
+    .map((entry) => String(entry).replace(/\\/g, '/'))
+    .filter((entry) => fs.statSync(path.join(source.sdkOutDir, entry)).isFile())
+    .sort();
+  assert.deepEqual(sdkFiles, [
+    'files/android.jar',
+    'tools/apksigner.jar',
+    'tools/d8.jar',
+    'tools/linux/aapt2',
+    'tools/linux/lib64/libc++.so',
+    'tools/org.apache.http.legacy.jar',
+  ]);
+
+  const archive = readZip(fs.readFileSync(path.join(source.root, 'apk.zip')));
+  const fileNames = archive.filter((entry) => !entry.isDirectory).map((entry) => entry.name);
+  assert.equal(
+    fileNames
+      .filter((name) => name.startsWith('run/lib/'))
+      .some((name) => /(bundletool|dx\.jar|mac\/aapt2|windows\/zipalign)/.test(name)),
+    false
+  );
+  const manifest = JSON.parse(
+    archive.find((entry) => entry.name === 'manifest.json').data.toString('utf8')
+  );
+  assert.equal(manifest.capabilities.length, 1);
+  assert.equal(manifest.capabilities[0], 'apk');
+});
+
+test('packageToolchain apk variant rejects unsupported hosts', () => {
+  const source = makeFixtureSource();
+  assert.throws(
+    () =>
+      packageToolchain({
+        sourceDir: source.root,
+        outPath: path.join(source.root, 'apk-arm.zip'),
+        catalogPath: source.catalogPath,
+        licenseRoot: LICENSE_ROOT,
+        variant: 'apk',
+        platform: 'linux-arm64',
+      }),
+    /apk variant is not supported for platform linux-arm64[\s\S]*full variant/i
+  );
+  assert.equal(fs.existsSync(path.join(source.root, 'apk-arm.zip')), false);
+});
+
+test('packageToolchain excludes proven-unused CLI JARs and records their hashes', () => {
+  const mailJar = makeJar([{ name: 'javax/mail/Session.class', data: 'unused-mail' }]);
+  const grizzlyJar = makeJar([{ name: 'org/glassfish/grizzly/Server.class', data: 'unused-grizzly' }]);
+  const source = makeFixtureSource({
+    extraJars: [
+      { name: 'mail-1.4.jar', data: mailJar },
+      { name: 'grizzly-http-2.4.4.jar', data: grizzlyJar },
+    ],
+  });
+  const report = packageToolchain({
+    sourceDir: source.root,
+    outPath: source.outPath,
+    sdkOutDir: source.sdkOutDir,
+    catalogPath: source.catalogPath,
+    licenseRoot: LICENSE_ROOT,
+    variant: 'full',
+    platform: 'linux-x64',
+  });
+  assert.deepEqual(
+    report.manifest.excludedJars.map((entry) => entry.name).sort(),
+    ['grizzly-http-2.4.4.jar', 'mail-1.4.jar']
+  );
+  const mailRecord = report.manifest.excludedJars.find((entry) => entry.name === 'mail-1.4.jar');
+  assert.equal(mailRecord.bytes, mailJar.length);
+  assert.equal(mailRecord.sha256, sha256(mailJar));
+  assert.match(mailRecord.reason, /not-loaded-by-cli/);
+  assert.equal(report.manifest.jars.includes('mail-1.4.jar'), false);
+  assert.equal(report.manifest.jars.includes('grizzly-http-2.4.4.jar'), false);
+  assert.equal(report.manifest.licenseGate.jarCount, 3);
+  assert.equal(report.sbom.jars.length, 3);
+
+  const archive = readZip(fs.readFileSync(source.outPath));
+  const fileNames = archive.filter((entry) => !entry.isDirectory).map((entry) => entry.name);
+  assert.equal(fileNames.includes('run/lib/mail-1.4.jar'), false);
+  assert.equal(fileNames.includes('run/lib/grizzly-http-2.4.4.jar'), false);
+  assert.equal(fileNames.includes('run/lib/oss-lib.jar'), true);
 });
 
 test('packageToolchain fails when an included JAR lacks license/notice coverage', () => {

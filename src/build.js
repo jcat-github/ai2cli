@@ -11,10 +11,13 @@ const { parseScm } = require('./scm');
 const { getMainScreenName, projectConfigErrors } = require('./project-config');
 const { createZip, readZip } = require('./zip');
 const { detectJava } = require('./tool-detect');
+const {
+  resolveToolchain: resolveSharedToolchain,
+  DEFAULT_LEGACY_TOOLCHAIN_DIR,
+  resolveDexCacheDir,
+} = require('./toolchain');
 
-const REPO_ROOT = path.resolve(__dirname, '..');
-const DEFAULT_TOOLCHAIN_DIR = path.join(REPO_ROOT, '.toolchain', 'buildserver');
-const DEFAULT_DEX_CACHE_DIR = path.join(REPO_ROOT, '.toolchain', 'dex-cache');
+const DEFAULT_TOOLCHAIN_DIR = DEFAULT_LEGACY_TOOLCHAIN_DIR;
 const MAIN_CLASS = 'com.google.appinventor.buildserver.Main';
 const KEYSTORE_ENTRY = 'android.keystore';
 const SUPPORTED_EXTENSIONS = new Set(['apk', 'aab']);
@@ -48,23 +51,15 @@ function resolveJava(options = {}) {
 }
 
 function resolveToolchain(options = {}) {
-  const dir = path.resolve(
-    options.toolchainDir || process.env.AI2CLI_TOOLCHAIN || DEFAULT_TOOLCHAIN_DIR
-  );
-  const libDir = path.join(dir, 'run', 'lib');
-  const mainJar = path.join(libDir, 'BuildServer.jar');
-  if (!fs.existsSync(mainJar)) {
-    throw new Error(
-      [
-        `Buildserver toolchain not found (missing ${mainJar}).`,
-        'Provision it once (network is used only for that provisioning step):',
-        '  bash scripts/provision-buildserver.sh',
-        'Provisioning requires a JDK 17 and Apache Ant 1.10+.',
-        'Alternatively pass --toolchain <dir> or set AI2CLI_TOOLCHAIN.',
-      ].join('\n')
-    );
-  }
-  return { dir, libDir, mainJar, java: resolveJava(options) };
+  const capability = options.capability || options.ext || 'apk';
+  const toolchain = resolveSharedToolchain({
+    toolchainDir: options.toolchainDir,
+    capability,
+    cacheRoot: options.cacheRoot,
+    sdkClasspathDir: options.sdkClasspathDir,
+    env: options.env,
+  });
+  return { ...toolchain, java: resolveJava(options) };
 }
 
 function buildMainArgs(options = {}) {
@@ -341,16 +336,20 @@ async function buildProject(options = {}) {
       throw new Error(`Build target must be a project directory or .aia archive: ${options.target}`);
     }
 
-    const toolchain = resolveToolchain(options);
+    const toolchain = resolveToolchain({ ...options, capability: ext });
     const javaPath = toolchain.java;
-    const dexCacheDir = path.resolve(
-      options.dexCacheDir ||
-        process.env.AI2CLI_DEX_CACHE ||
-        DEFAULT_DEX_CACHE_DIR
-    );
+    const dexEnv = options.env ? { ...process.env, ...options.env } : process.env;
+    const dexCacheDir = resolveDexCacheDir(toolchain, {
+      dexCacheDir: options.dexCacheDir,
+      cacheRoot: options.cacheRoot,
+      env: dexEnv,
+    });
+    // The default cache directory is created lazily on the first build that
+    // needs it; resolving a toolchain or running doctor never creates it.
     fs.mkdirSync(dexCacheDir, { recursive: true });
 
     const outPath = resolveOutputPath(options, projectName, ext);
+    const sdkClasspathDir = options.sdkClasspathDir || toolchain.sdkClasspathDir;
     const command = buildJavaCommand({
       toolchainDir: toolchain.dir,
       javaPath,
@@ -359,7 +358,7 @@ async function buildProject(options = {}) {
       ext,
       userName: options.userName || 'ai2cli',
       dexCacheDir,
-      sdkClasspathDir: options.sdkClasspathDir,
+      sdkClasspathDir,
     });
     const env = buildChildEnv(javaPath, options.env);
     log(`Running buildserver (${ext}) with ${javaPath}...`);
@@ -385,7 +384,8 @@ async function buildProject(options = {}) {
         throw new Error(
           `Java runtime not found (tried "${javaPath}"). Install a JDK 11 or 17, ` +
             'set JAVA_HOME, or set AI2CLI_JAVA to the java executable. ' +
-            'Provisioning scripts/provision-buildserver.sh also needs JDK and Ant.'
+            'No JDK available? Run "ai2cli export" and use a hosted/CI build ' +
+            '(see README "Release builds").'
         );
       }
       throw new Error(`Failed to start buildserver JVM: ${runResult.error.message}`);
@@ -443,7 +443,6 @@ async function buildProject(options = {}) {
 
 module.exports = {
   DEFAULT_TOOLCHAIN_DIR,
-  DEFAULT_DEX_CACHE_DIR,
   SUPPORTED_EXTENSIONS,
   buildProject,
   buildMainArgs,

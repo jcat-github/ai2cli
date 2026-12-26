@@ -46,8 +46,9 @@ per-change loop.
 - For phone preview: an Android device with **USB debugging** enabled and the official **MIT AI2
   Companion** installed by you (`edu.mit.appinventor.aicompanion3`), plus `adb` for the `--usb`
   helper. This project does not vendor the Companion APK or MIT branding.
-- For release builds: a **JDK** (17 tested) and **Apache Ant** 1.10+ for one-time buildserver
-  provisioning. The build invocation itself is offline.
+- For release builds: a **JDK** (17 tested). Git and Apache Ant are not required for installed
+  toolchains; Ant is only for maintainers rebuilding the toolchain from source. The build
+  invocation itself is offline.
 
 ### Install from a checkout
 
@@ -89,7 +90,7 @@ ai2cli doctor
 ```
 
 `doctor` runs read-only checks and exits `0` when core Node.js and vendored metadata checks pass.
-Optional tooling (`adb`, Companion, JDK, Ant, `.toolchain/buildserver`) is reported as `READY` or
+Optional tooling (`adb`, Companion, JDK, Ant, the buildserver toolchain) is reported as `READY` or
 `MISSING` with setup hints.
 
 ## Quickstart
@@ -125,8 +126,8 @@ ai2cli preview . --usb
 # 7. Package an .aia for sharing or buildserver input
 ai2cli export . --out /tmp/MyApp.aia
 
-# 8. Release-only build (one-time provisioning from the ai2cli checkout)
-(cd /path/to/ai2cli && bash scripts/provision-buildserver.sh)
+# 8. Release-only build (one-time toolchain + Android SDK payload install)
+ai2cli toolchain install --sdk /path/to/android-sdk-or-sdk-payload
 ai2cli build . --apk --out /tmp/MyApp.apk
 ai2cli build . --aab --out /tmp/MyApp.aab
 ```
@@ -140,8 +141,9 @@ touching a device. `preview` watches the project and live-reloads a connected Co
 building an APK.
 
 `export` packages fresh app-mode YAIL for every screen. `build` is release-only: run
-`scripts/provision-buildserver.sh` once from the `ai2cli` checkout, then build offline. See
-[Release builds](#release-builds) for toolchain requirements and flags.
+`ai2cli toolchain install` once to acquire the pinned OSS buildserver and attach an external
+Android SDK payload, then build offline. See [Release builds](#release-builds) for toolchain
+requirements and flags.
 
 ## Project layout
 
@@ -487,18 +489,83 @@ imported project.
 Builds are **release-only**. Routine development should use `validate` and `preview` without
 building an APK for every change.
 
-### One-time buildserver provisioning
+### One-time toolchain install
 
-From the ai2cli package/checkout directory:
+Release builds need Node.js 18+ and a JDK (17 tested). Git and Apache Ant are **not** required
+for installed toolchains.
 
 ```sh
-bash scripts/provision-buildserver.sh
+ai2cli toolchain install --sdk /path/to/android-sdk
 ```
 
-Provisioning requires `git`, a JDK (17 tested), Apache Ant 1.10+, and network access once. It
-stages the pinned upstream buildserver and Android tools into the gitignored
-`.toolchain/buildserver/` directory. The build invocation itself is offline; do not commit the
-toolchain or keystores.
+`toolchain install` downloads the pinned OSS buildserver archive (verified against
+`scripts/toolchain-release.json`), validates its manifest, and atomically extracts it into the
+user cache (`~/.cache/ai2cli` on Linux, `~/Library/Caches/ai2cli` on macOS,
+`%LOCALAPPDATA%\ai2cli\cache` on Windows). If `scripts/toolchain-release.json` has no published
+entry for your platform yet, the command fails with an actionable message; install offline with
+`--from` using a release archive or one built by a maintainer with
+`scripts/package-toolchain.js`. The default variant is `apk` (APK-only) when an `apk` archive
+is published for your platform; `--aab` or `--variant full` installs the full APK+AAB variant.
+Offline install from a pre-downloaded archive (the archive's own variant is used unless
+`--variant` is given):
+
+```sh
+ai2cli toolchain install --from ai2cli-toolchain-apk-linux-x64.zip --sdk /path/to/payload
+ai2cli toolchain install --from ai2cli-toolchain-full-linux-x64.zip --aab --sdk /path/to/payload
+```
+
+**Variants and supported hosts.** Supported host platforms for the `apk` variant are
+`linux-x64`, `darwin-x64`, `darwin-arm64`, and `win32-x64`; unsupported hosts stay on the
+`full` variant (packaging rejects an unsupported `apk` host with an actionable message, and
+install falls back to a published `full` archive when no `apk` archive exists for the
+platform). The `apk` variant's external SDK payload keeps only `files/android.jar`,
+`tools/d8.jar`, `tools/apksigner.jar`, `tools/org.apache.http.legacy.jar`, and the host
+`tools/<host>/` aapt/aapt2/zipalign binaries plus native libraries; it drops `bundletool.jar`,
+legacy `dx.jar`, and non-host platform tools. The `full` variant keeps the complete SDK
+payload and is required for `--aab`. Manifest capabilities are authoritative: `apk` declares
+`["apk"]`, `full` declares `["apk", "aab"]`; `--aab` against an `apk`-only install fails
+before starting Java with `ai2cli toolchain install --aab` / `--variant full`. Measured on
+linux-x64 against the pinned commit: OSS archive 40,791,774 bytes (`apk`) / 40,791,601 bytes
+(`full`), unpacked toolchain 42,188,884 / 42,188,307 bytes (62 files, 20 `run/lib` jars);
+external SDK payload 59,532,160 bytes / 8 files (`apk`) and 108,204,211 bytes / 17 files
+(`full`), so toolchain plus copied SDK payload is about 101.7 MB (`apk`) or 150.4 MB (`full`)
+before the DEX cache. Archive byte counts vary slightly between packaging runs.
+
+ai2cli does **not** redistribute Android SDK binaries. The SDK payload must come from one of:
+
+- an existing local Android SDK root (`--sdk <dir>`, or `ANDROID_HOME`/`ANDROID_SDK_ROOT`),
+- a prepared payload directory/zip containing `files/android.jar` and `tools/**`,
+- Google's official SDK repository after accepting the Android SDK License:
+  `ai2cli toolchain install --accept-android-sdk-license` (runs `sdkmanager`; a stock SDK does
+  not include `bundletool.jar`, which only the `full` variant requires).
+
+When `toolchain install` needs SDK components and no `--sdk`/`ANDROID_HOME` is available, an
+interactive terminal shows the Android SDK License notice and asks
+`Accept Android SDK License? [y/N]` (default **No**). Only an explicit `y` runs `sdkmanager`
+and downloads from Google's official repository. Use `--accept-android-sdk-license` for
+non-interactive/CI installs; without it (or `--sdk`), a non-TTY install fails with the
+actionable SDK message. ai2cli never bundles or mirrors SDK binaries.
+
+The installer records the SDK source and verified checksums in the user cache. After install,
+the build invocation is fully offline; do not commit the toolchain, SDK payload, or keystores.
+
+Maintainers can still reproduce the toolchain from source with
+`scripts/provision-buildserver.sh` (requires git + Ant) and package an OSS archive with
+`scripts/package-toolchain.js`. Existing `.toolchain/buildserver` source-provisioned installs
+remain a legacy fallback.
+
+### Staying offline: export + hosted/CI fallback
+
+If no JDK is available (or you only need a shipped artifact), use `ai2cli export` to produce a
+`.aia` and build it with a hosted or CI service that has the App Inventor toolchain:
+
+```sh
+ai2cli export <project-dir> --out /tmp/MyApp.aia
+# upload /tmp/MyApp.aia to the hosted/CI build path and download the artifact
+```
+
+`build` never accesses the network and never falls back to a hosted service; it fails with an
+actionable message instead.
 
 ### Build
 
@@ -512,9 +579,47 @@ ai2cli build <project-dir | .aia> --aab --out /tmp/MyApp.aab
 - Output defaults to `./<ProjectName>.apk` or `./<ProjectName>.aab`.
 - Flags: `--apk` (default) or `--aab` (mutually exclusive), `--out <file>`, `--dex-cache <dir>`,
   `--keystore <file>`, `--toolchain <dir>`, `--user-name <name>`, plus validation runtime flags.
+- Toolchain resolution: explicit `--toolchain`/`AI2CLI_TOOLCHAIN` → user-cache install → legacy
+  `<repo>/.toolchain/buildserver`. `--aab` fails before starting Java when the installed variant
+  lacks the `aab` capability, with the install command to fix it.
+- The `apk` variant is sufficient for `--apk`; `--aab` needs the `full` variant
+  (`ai2cli toolchain install --aab` or `--variant full`).
+- DEX cache: defaults to `<user-cache>/dex/<toolchain-fingerprint>` (see below), is created
+  lazily on the first build, and can be overridden with `--dex-cache <dir>` or
+  `AI2CLI_DEX_CACHE`.
 - `--keystore <file>` injects the keystore as `android.keystore` into the temporary `.aia`
   (upstream alias `AndroidKey`; password `android`). Do not commit keystores.
 - Temporary input/output/work directories are cleaned up. AAB uses the pinned `bundletool.jar`.
+  The OSS toolchain omits 21 `run/lib` JARs proven unused by the CLI APK/AAB build paths
+  (buildserver HTTP-server, iOS, and mail stacks); their source hashes are recorded in the
+  archive manifest's `excludedJars`.
+
+### DEX cache lifecycle
+
+Warm rebuilds reuse a persistent DEX cache stored under the same user cache root as the
+toolchain:
+
+```
+~/.cache/ai2cli/dex/<toolchain-fingerprint>/            # Linux (or $XDG_CACHE_HOME/ai2cli)
+~/Library/Caches/ai2cli/dex/<toolchain-fingerprint>/    # macOS
+%LOCALAPPDATA%\ai2cli\cache\dex\<toolchain-fingerprint>\ # Windows
+```
+
+The fingerprint is a stable hash of the toolchain identity: upstream commit, variant, platform,
+the buildserver and bundled file checksums, and the required Android SDK payload checksums.
+Legacy/source-provisioned `.toolchain/buildserver` toolchains without a manifest are keyed by the
+pinned upstream commit plus the actual `BuildServer.jar` content. A buildserver, tool, or SDK
+payload upgrade therefore lands in a new cache directory instead of reusing stale entries.
+
+- The cache is safe to delete at any time; the next build recreates it and repopulates it.
+- No cleanup command is needed. To remove it, delete the `dex/` directory (or just the
+  fingerprint subdirectory for a specific toolchain).
+- To opt out for one build and force a cold rebuild, pass a fresh directory:
+  `ai2cli build <project> --dex-cache /tmp/ai2cli-dex-fresh`. `--dex-cache` and
+  `AI2CLI_DEX_CACHE` are used as exact overrides and are not scoped by the toolchain
+  fingerprint; managing their contents is up to the caller.
+- The cache is content-addressed by the upstream buildserver; no project source, keystore, or
+  signing material is stored in it.
 
 ## Diagnostics
 
@@ -525,7 +630,9 @@ ai2cli doctor --adb <path> --toolchain <dir> --java <path> --ant <path>
 
 Core checks: Node.js 18+, vendored Blockly runtime files, `simple_components.json`,
 `simple_components_build_info.json`, and `YaVersion` metadata. Optional checks: `adb` devices and
-installed MIT AI2 Companion version, JDK/Ant availability, and `.toolchain/buildserver` readiness.
+installed MIT AI2 Companion version, JDK availability, and the resolved buildserver toolchain
+(path, source, variant, capabilities, SDK payload). Ant is reported for source provisioning only
+(`scripts/provision-buildserver.sh`), not for installed toolchains.
 When `JAVA_HOME`/`ANT_HOME` and `PATH` do not expose Java/Ant, `doctor` and `build --apk` also
 check standard Linux JDK/Ant install locations. `doctor` is read-only and never connects to the
 network or performs UI automation.
@@ -538,7 +645,8 @@ network or performs UI automation.
 | `AI2CLI_TOOLCHAIN` | Staged buildserver toolchain directory |
 | `AI2CLI_JAVA` | Java executable for the buildserver (else `JAVA_HOME`/PATH/auto-detected JDK) |
 | `AI2CLI_ANT` | Ant executable for doctor/provisioning (else `ANT_HOME`/PATH/auto-detected Ant) |
-| `AI2CLI_DEX_CACHE` | Shared dex cache directory for warm rebuilds |
+| `AI2CLI_DEX_CACHE` | Exact dex cache directory override (default: `<user-cache>/dex/<toolchain-fingerprint>`) |
+| `AI2CLI_SDK_CLASSPATH` | Explicit external Android SDK payload directory for split toolchains |
 | `AI2CLI_ADB` | adb executable for preview `--usb` and doctor |
 
 ## Supported features and limits

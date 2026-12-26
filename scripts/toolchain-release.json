@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "upstreamCommit": "7109052d8fd0dac78c54d3bf711e00d787ea04ce",
+  "note": "Tracked release metadata for ai2cli toolchain install. Only OSS-only toolchain archives are published; Android SDK binaries are never included. Supported host platforms: linux-x64, darwin-x64, darwin-arm64, win32-x64. Populate archives.<variant>.<platform> with the published asset url, byte size, and SHA-256 after a release workflow run. Variants are apk (APK-only SDK payload, capabilities [apk]) and full (APK+AAB, capabilities [apk, aab]). When archives.apk.<platform> exists, install defaults to apk; unsupported hosts stay on the full variant. The installer verifies downloaded archives against these checksums and refuses mismatches. Local --from archives are accepted with their computed checksum when no published entry exists.",
+  "archives": {
+    "apk": {},
+    "full": {}
+  }
+}

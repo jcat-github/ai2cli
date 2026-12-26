@@ -8,6 +8,7 @@ const { readJavaProperties } = require('./properties');
 const { resolveProject } = require('./scaffold');
 const { detectJava, detectAnt } = require('./tool-detect');
 const { loadExternalComponents } = require('./extensions');
+const { resolveToolchain, resolveCacheRoot, platformIdFor } = require('./toolchain');
 const {
   VENDOR_DIR,
   BLOCKLY_VERSION,
@@ -778,7 +779,8 @@ function checkBuildToolchain(options, lines) {
       ? java.error.message
       : firstLine(java.stderr || java.stdout) || 'failed';
     lines.push(
-      `[MISSING] JDK: ${javaPath} unavailable (${detail}); optional for buildserver release builds`
+      `[MISSING] JDK: ${javaPath} unavailable (${detail}); required for release builds. ` +
+        'No JDK? Use "ai2cli export" plus a hosted/CI build (see README "Release builds")'
     );
   }
 
@@ -796,29 +798,32 @@ function checkBuildToolchain(options, lines) {
       ? ant.error.message
       : firstLine(ant.stderr || ant.stdout) || 'failed';
     lines.push(
-      `[MISSING] Ant: ${antPath} unavailable (${detail}); required only to provision the buildserver`
+      `[MISSING] Ant: ${antPath} unavailable (${detail}); required only for source provisioning, not for installed toolchains`
     );
   }
 
-  const toolchainDir = path.resolve(
-    options.toolchainDir ||
-      env.AI2CLI_TOOLCHAIN ||
-      path.join(REPO_ROOT, '.toolchain', 'buildserver')
-  );
-  const mainJar = path.join(toolchainDir, 'run', 'lib', 'BuildServer.jar');
-  let jarOk = false;
   try {
-    const stat = fs.statSync(mainJar);
-    jarOk = stat.isFile() && stat.size > 0;
-  } catch (_) {
-    jarOk = false;
-  }
-  if (jarOk) {
-    lines.push(`[READY] buildserver toolchain: ${toolchainDir}`);
-  } else {
+    const toolchain = resolveToolchain({
+      toolchainDir: options.toolchainDir,
+      cacheRoot: options.cacheRoot,
+      env,
+    });
+    const sdkNote = toolchain.sdkClasspathDir
+      ? `; SDK payload: ${toolchain.sdkClasspathDir}`
+      : toolchain.legacy
+        ? '; legacy embedded SDK'
+        : '';
     lines.push(
-      `[MISSING] buildserver toolchain: ${toolchainDir} (missing run/lib/BuildServer.jar); ` +
-        'run "bash scripts/provision-buildserver.sh" for release builds'
+      `[READY] buildserver toolchain: ${toolchain.dir} (variant ${toolchain.variant}, ` +
+        `source ${toolchain.source}, capabilities ${toolchain.capabilities.join('+')}${sdkNote})`
+    );
+  } catch (err) {
+    const cacheRoot = resolveCacheRoot({ cacheRoot: options.cacheRoot, env });
+    lines.push(
+      `[MISSING] buildserver toolchain: ${err.message
+        .split('\n')
+        .filter(Boolean)
+        .join(' ')} (cache ${cacheRoot}, platform ${platformIdFor()})`
     );
   }
 }

@@ -13,6 +13,7 @@ const SAMPLE = path.join(ROOT, 'examples', 'sample-project');
 
 const { parseArgs } = require('../src/cli');
 const { buildProject, buildMainArgs, buildJavaCommand } = require('../src/build');
+const { validateToolchainDir, toolchainFingerprint } = require('../src/toolchain');
 const { exportAia } = require('../src/archive');
 const { createZip, readZip } = require('../src/zip');
 
@@ -269,6 +270,71 @@ test('buildProject validates a project, exports fresh app-mode YAIL, runs Main a
   assert.deepEqual(fs.readdirSync(tmpRoot), []);
 });
 
+test('buildProject uses the toolchain-scoped default DEX cache lazily and honors overrides', async () => {
+  const tmp = makeTemp();
+  const project = copySample(tmp);
+  const toolchainDir = makeFakeToolchain(path.join(tmp, 'toolchain'));
+  const tmpRoot = path.join(tmp, 'work');
+  fs.mkdirSync(tmpRoot, { recursive: true });
+  const cacheRoot = path.join(tmp, 'cache');
+  const fingerprint = toolchainFingerprint(
+    validateToolchainDir(toolchainDir, { platformId: `${process.platform}-${process.arch}` })
+  );
+  const expectedDefault = path.join(cacheRoot, 'dex', fingerprint);
+  assert.equal(fs.existsSync(expectedDefault), false);
+
+  const defaultRunner = makeMockRunner();
+  const defaultResult = await buildProject({
+    target: project,
+    ext: 'apk',
+    outPath: path.join(tmp, 'default.apk'),
+    toolchainDir,
+    cacheRoot,
+    tmpRoot,
+    runner: defaultRunner,
+    env: { AI2CLI_DEX_CACHE: '' },
+  });
+  const defaultArgs = defaultRunner.calls[0].args;
+  assert.equal(defaultArgs[defaultArgs.indexOf('--dexCacheDir') + 1], expectedDefault);
+  assert.equal(defaultResult.dexCacheDir, expectedDefault);
+  assert.equal(fs.existsSync(expectedDefault), true);
+
+  // AI2CLI_DEX_CACHE is an exact override of the scoped default.
+  const envCache = path.join(tmp, 'env-dex');
+  const envRunner = makeMockRunner();
+  await buildProject({
+    target: project,
+    ext: 'apk',
+    outPath: path.join(tmp, 'env.apk'),
+    toolchainDir,
+    cacheRoot,
+    tmpRoot,
+    runner: envRunner,
+    env: { AI2CLI_DEX_CACHE: envCache },
+  });
+  const envArgs = envRunner.calls[0].args;
+  assert.equal(envArgs[envArgs.indexOf('--dexCacheDir') + 1], envCache);
+  assert.equal(fs.existsSync(envCache), true);
+
+  // --dex-cache wins over AI2CLI_DEX_CACHE.
+  const flagCache = path.join(tmp, 'flag-dex');
+  const flagRunner = makeMockRunner();
+  await buildProject({
+    target: project,
+    ext: 'apk',
+    outPath: path.join(tmp, 'flag.apk'),
+    toolchainDir,
+    cacheRoot,
+    dexCacheDir: flagCache,
+    tmpRoot,
+    runner: flagRunner,
+    env: { AI2CLI_DEX_CACHE: envCache },
+  });
+  const flagArgs = flagRunner.calls[0].args;
+  assert.equal(flagArgs[flagArgs.indexOf('--dexCacheDir') + 1], flagCache);
+  assert.equal(fs.existsSync(flagCache), true);
+});
+
 test('buildProject accepts a prepacked .aia, defaults output to <ProjectName>.<ext>, and rejects .aia without .yail', async () => {
   const tmp = makeTemp();
   const project = copySample(tmp);
@@ -441,7 +507,7 @@ test('buildProject reports missing toolchain and missing JDK with actionable mes
       tmpRoot: tmp,
       runner,
     }),
-    /provision-buildserver\.sh[\s\S]*--toolchain|provision-buildserver\.sh/i
+    /toolchain install[\s\S]*--toolchain|toolchain install/i
   );
   assert.equal(runner.calls.length, 0);
   assert.equal(fs.existsSync(outPath), false);
@@ -456,6 +522,7 @@ test('buildProject reports missing toolchain and missing JDK with actionable mes
       ext: 'apk',
       outPath,
       toolchainDir,
+      cacheRoot: path.join(tmp, 'cache'),
       tmpRoot: tmp,
       runner: makeMockRunner({ failure: { error: enoent } }),
     }),
@@ -480,6 +547,7 @@ test('buildProject strips ANSI and includes output tail when buildserver exits n
       ext: 'apk',
       outPath: path.join(tmp, 'out.apk'),
       toolchainDir,
+      cacheRoot: path.join(tmp, 'cache'),
       tmpRoot: tmp,
       runner: makeMockRunner({ failure }),
     }),
@@ -574,6 +642,6 @@ test('CLI build command exposes help, rejects missing target, and surfaces actio
     emptyToolchain,
   ]);
   assert.notEqual(noToolchain.status, 0);
-  assert.match(noToolchain.stderr, /provision-buildserver\.sh/i);
+  assert.match(noToolchain.stderr, /toolchain install/i);
   assert.equal(/^\s+at\s/m.test(noToolchain.stderr), false);
 });

@@ -1,0 +1,177 @@
+name: Toolchain release
+
+# Builds and publishes the OSS-only buildserver toolchain archives.
+#
+# Supported host variants: linux-x64, darwin-x64, darwin-arm64, win32-x64.
+# Each host gets an `apk` variant (APK-only SDK payload: files/android.jar,
+# d8.jar, apksigner.jar, org.apache.http.legacy.jar, and the host
+# aapt/aapt2/zipalign + native libraries) and a `full` variant (adds
+# bundletool.jar and the remaining host tools for AAB). Unsupported hosts stay
+# on the full variant; `scripts/package-toolchain.js --variant apk` rejects an
+# unsupported platform with an actionable message.
+#
+# License gate (docs/TOOLCHAIN_LICENSE_REVIEW.md): Android SDK binaries
+# (android.jar, d8/apksigner/bundletool/dx jars, aapt/aapt2/zipalign, native
+# runtime libraries) are never redistributed by ai2cli. This workflow fails
+# before upload if scripts/package-toolchain.js reports an SDK leak or missing
+# license/notice coverage, or if an archived manifest/file check fails. The
+# external SDK overlay written during packaging is local verification output
+# only and is never uploaded.
+
+on:
+  workflow_dispatch:
+    inputs:
+      variants:
+        description: Comma-separated variants to package (apk, full, or apk,full)
+        required: true
+        default: apk,full
+
+permissions:
+  contents: read
+
+env:
+  SUPPORTED_HOST_PLATFORMS: linux-x64,darwin-x64,darwin-arm64,win32-x64
+
+jobs:
+  package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install Apache Ant
+        run: sudo apt-get update && sudo apt-get install -y ant
+
+      - name: Provision pinned upstream buildserver (maintainer source build)
+        run: bash scripts/provision-buildserver.sh
+
+      - name: Package OSS-only toolchain archives for every supported host variant
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra VARIANTS <<< "$(echo '${{ inputs.variants }}' | tr -d ' ')"
+          IFS=',' read -ra PLATFORMS <<< "$SUPPORTED_HOST_PLATFORMS"
+          for variant in "${VARIANTS[@]}"; do
+            case "$variant" in
+              apk|full) ;;
+              *) echo "Unsupported variant input: $variant (expected apk or full)" >&2; exit 1 ;;
+            esac
+            for platform in "${PLATFORMS[@]}"; do
+              out="dist/ai2cli-toolchain-${variant}-${platform}.zip"
+              sdk="dist/sdk-overlay-${variant}-${platform}"
+              rm -rf "$sdk"
+              node scripts/package-toolchain.js \
+                --variant "$variant" \
+                --platform "$platform" \
+                --out "$out" \
+                --sdk-out "$sdk"
+              sha256sum "$out" > "$out.sha256"
+              cat "$out.sha256"
+            done
+          done
+
+      - name: Refuse upload when any archive contains SDK binaries or misses notices
+        run: |
+          set -euo pipefail
+          IFS=',' read -ra VARIANTS <<< "$(echo '${{ inputs.variants }}' | tr -d ' ')"
+          IFS=',' read -ra PLATFORMS <<< "$SUPPORTED_HOST_PLATFORMS"
+          export VARIANTS_CSV="$(IFS=,; echo "${VARIANTS[*]}")"
+          export PLATFORMS_CSV="$(IFS=,; echo "${PLATFORMS[*]}")"
+          node - <<'NODE'
+          const fs = require('fs');
+          const { verifyToolchainArchive, VARIANT_CAPABILITIES } = require('./src/toolchain');
+          const { findSdkLeaksInNames } = require('./scripts/package-toolchain');
+          const { readZip } = require('./src/zip');
+          const variants = process.env.VARIANTS_CSV.split(',');
+          const platforms = process.env.PLATFORMS_CSV.split(',');
+          const hostDirByPlatform = { linux: 'linux', darwin: 'mac', win32: 'windows' };
+          for (const variant of variants) {
+            for (const platform of platforms) {
+              const archivePath = `dist/ai2cli-toolchain-${variant}-${platform}.zip`;
+              const buffer = fs.readFileSync(archivePath);
+              const { manifest, entries } = verifyToolchainArchive(buffer, {
+                variant,
+                platformId: platform,
+              });
+              if (JSON.stringify(manifest.capabilities.slice().sort()) !==
+                  JSON.stringify(VARIANT_CAPABILITIES[variant].slice().sort())) {
+                throw new Error(`Capabilities are not authoritative for ${variant}/${platform}`);
+              }
+              if (variant === 'apk') {
+                const hostDir = hostDirByPlatform[platform.split('-')[0]];
+                if (!hostDir) {
+                  throw new Error(`Unsupported apk host platform: ${platform}`);
+                }
+                for (const entry of manifest.sdkPayload.entries) {
+                  if (entry.path === 'tools/bundletool.jar' || entry.path === 'tools/dx.jar') {
+                    throw new Error(`apk variant payload must not require ${entry.path}`);
+                  }
+                  if (
+                    /^tools\/(linux|mac|windows)\//.test(entry.path) &&
+                    !entry.path.startsWith(`tools/${hostDir}/`)
+                  ) {
+                    throw new Error(`apk variant payload includes non-host tool ${entry.path}`);
+                  }
+                }
+              }
+              const topLeaks = findSdkLeaksInNames(entries.map((entry) => entry.name));
+              if (topLeaks.length > 0) {
+                throw new Error('SDK binaries in OSS archive: ' + JSON.stringify(topLeaks));
+              }
+              for (const entry of entries) {
+                if (!entry.name.endsWith('.jar')) continue;
+                const jarEntries = readZip(entry.data, { allowDirectoryModeMismatch: true });
+                const leaks = findSdkLeaksInNames(
+                  jarEntries.map((item) => item.name),
+                  entry.name + '!/',
+                  { checkToolsRoot: false }
+                );
+                if (leaks.length > 0) {
+                  throw new Error('SDK binaries inside archived JAR: ' + JSON.stringify(leaks));
+                }
+              }
+              if (!manifest.licenseGate || manifest.licenseGate.passed !== true) {
+                throw new Error('Manifest license gate did not pass');
+              }
+              const sbom = entries.find((entry) => entry.name === 'licenses/SBOM.json');
+              if (!sbom) throw new Error('Missing licenses/SBOM.json');
+              const parsedSbom = JSON.parse(sbom.data.toString('utf8'));
+              if (!Array.isArray(parsedSbom.jars) || parsedSbom.jars.length !== manifest.jars.length) {
+                throw new Error('SBOM does not cover every included JAR');
+              }
+              const missingCoverage = manifest.jars.filter(
+                (jar) => !parsedSbom.jars.some((record) => record.name === jar)
+              );
+              if (missingCoverage.length > 0) {
+                throw new Error('Missing license coverage for: ' + missingCoverage.join(', '));
+              }
+              console.log(`Verified OSS archive ${variant}/${platform}: no SDK binaries, complete license bundle`);
+            }
+          }
+          NODE
+
+      - name: Remove local SDK overlays before upload
+        run: rm -rf dist/sdk-overlay-*
+
+      - name: Upload OSS toolchain archives only
+        uses: actions/upload-artifact@v4
+        with:
+          name: ai2cli-toolchain-archives
+          path: |
+            dist/ai2cli-toolchain-*.zip
+            dist/ai2cli-toolchain-*.zip.sha256
+          if-no-files-found: error
+
+      - name: Remind maintainers to record checksums in scripts/toolchain-release.json
+        run: |
+          echo "After publishing the archives, record each url, size, and SHA-256 in"
+          echo "scripts/toolchain-release.json under archives.<variant>.<platform>"
+          echo "so 'ai2cli toolchain install' can verify downloads and default to apk."
+          echo "Unsupported hosts have no apk archive and install the full variant instead."

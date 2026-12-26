@@ -12,6 +12,7 @@ const { lintTarget, formatIssue } = require('./lint');
 const { exportAia, importAia } = require('./archive');
 const { findComponent, formatComponentList, formatComponentDescriptor } = require('./describe');
 const { buildProject } = require('./build');
+const { installToolchain } = require('./toolchain');
 const { initProject, addScreen, addAsset } = require('./scaffold');
 const { inspectTarget, runDoctor } = require('./inspect');
 const { addExtension, loadExternalComponents, findProjectRootForScm } = require('./extensions');
@@ -43,6 +44,7 @@ function usage() {
     '  ai2cli import <file.aia> --out <project-dir> [options]',
     '  ai2cli describe [ComponentName] [--root <project|.ai2>] (list components or show metadata/templates)',
     '  ai2cli build <project-dir | .aia> [--apk | --aab] [--out <file>] [options]',
+    '  ai2cli toolchain install [--sdk <dir> | --from <archive.zip>] [--dir <cache>] [--aab]',
     '  ai2cli help [command]                              (command-specific help)',
     '',
     'Target can be:',
@@ -66,14 +68,23 @@ function usage() {
     '  --no-yail           Export only: omit fresh generated .yail from the .aia archive',
     '  --aia               Explicit .aia output format for export (default)',
     '  --apk               Build format: APK (default for build)',
-    '  --aab               Build format: Android App Bundle (build only)',
+    '  --aab               Build: Android App Bundle; toolchain install: install the full variant',
     '  --dex-cache <dir>   Build only: shared dex cache directory for warm rebuilds',
-    '                      (default: .toolchain/dex-cache)',
+    '                      (default: <user-cache>/dex/<toolchain-fingerprint>)',
     '  --keystore <file>   Build only: sign with this keystore by injecting it as',
     '                      android.keystore into the temporary .aia input',
     '                      (upstream alias AndroidKey, store/key password "android")',
-    '  --toolchain <dir>   Build and doctor: staged buildserver toolchain directory',
-    '                      (default: .toolchain/buildserver or AI2CLI_TOOLCHAIN)',
+    '  --toolchain <dir>   Build and doctor: explicit buildserver toolchain directory',
+    '                      (default: user-cache install, then legacy .toolchain/buildserver)',
+    '  --sdk <path>        Toolchain install: Android SDK payload directory/zip or SDK root',
+    '  --from <archive>    Toolchain install: local OSS toolchain archive (.zip)',
+    '  --dir <cache>       Toolchain install: user cache root (default: OS user cache/ai2cli)',
+    '  --variant <name>    Toolchain install: apk | full (default: apk when published, else full)',
+    '  --accept-android-sdk-license',
+    '                      Toolchain install: accept the Android SDK License and let sdkmanager',
+    '                      install platform/build-tools from Google\'s official repository',
+    '                      (non-interactive/CI; a TTY install otherwise prompts, default No)',
+    '  --sdkmanager <path> Toolchain install: sdkmanager executable override',
     '  --java <path>       Doctor only: java executable (default: AI2CLI_JAVA/JAVA_HOME/PATH/auto)',
     '  --ant <path>        Doctor only: ant executable (default: AI2CLI_ANT/ANT_HOME/PATH/auto)',
     '  --user-name <name>  Build only: buildserver user name for debug key CN',
@@ -109,7 +120,7 @@ function usage() {
     '  AI2CLI_TOOLCHAIN    Staged buildserver toolchain directory',
     '  AI2CLI_JAVA         Java executable for the buildserver (else JAVA_HOME/PATH/auto)',
     '  AI2CLI_ANT          Ant executable for doctor/provisioning (else ANT_HOME/PATH/auto)',
-    '  AI2CLI_DEX_CACHE    Shared dex cache directory for warm rebuilds',
+    '  AI2CLI_DEX_CACHE    Shared dex cache directory override for warm rebuilds',
   ].join('\n');
 }
 
@@ -275,14 +286,39 @@ Release-only build through the upstream buildserver.
 
 Options:
   --apk               Build an APK (default)
-  --aab               Build an Android App Bundle
+  --aab               Build an Android App Bundle (requires an installed variant with the
+                      "aab" capability, e.g. "ai2cli toolchain install --aab")
   --out <path>        Output artifact path
-  --dex-cache <dir>   Shared dex cache directory (default: .toolchain/dex-cache)
+  --dex-cache <dir>   Shared dex cache directory override
+                      (default: <user-cache>/dex/<toolchain-fingerprint>)
   --keystore <file>   Sign with this keystore by injecting it into the temporary .aia
-  --toolchain <dir>   Buildserver toolchain directory
+  --toolchain <dir>   Explicit buildserver toolchain directory (default: user-cache install,
+                      then legacy .toolchain/buildserver)
   --user-name <name>  Buildserver user name for debug key CN (default: ai2cli)
   --runtime <mode>    auto | linkedom | jsdom | chromium (default: auto)
   --verbose           Forward engine/browser logs to stderr
+  -h, --help          Show this help`,
+  toolchain: `Usage: ai2cli toolchain install [options]
+
+Install the pinned OSS buildserver toolchain into the user cache and attach an
+external Android SDK payload. ai2cli never redistributes Android SDK binaries.
+
+Options:
+  --from <archive>    Install from a local OSS toolchain archive (.zip) instead of downloading
+  --sdk <path>        Android SDK payload directory (files/android.jar + tools/**), .zip,
+                      or existing Android SDK root (default: ANDROID_HOME/ANDROID_SDK_ROOT)
+  --dir <cache>       User cache root (default: OS user cache /ai2cli)
+  --variant <name>    Toolchain variant: apk (APK-only) or full (APK+AAB).
+                      Default: apk when the platform's apk archive is published, else full
+  --aab               Install a variant with AAB capability (full); equivalent to --variant full
+  --accept-android-sdk-license
+                      Accept the Android SDK License and let sdkmanager install
+                      platforms;android-36 and build-tools;35.0.0 (non-interactive/CI).
+                      Without it, an interactive install shows the license notice and
+                      prompts "Accept Android SDK License? [y/N]" (default No)
+  --sdkmanager <path> sdkmanager executable override
+  --release-metadata <file> Toolchain release metadata override
+  --verbose           Print install progress
   -h, --help          Show this help`,
   help: `Usage: ai2cli help [command]
 
@@ -399,6 +435,27 @@ function parseArgs(argv) {
       case '--toolchain':
         opts.toolchain = need(arg, argv[++i]);
         break;
+      case '--sdk':
+        opts.sdk = need(arg, argv[++i]);
+        break;
+      case '--from':
+        opts.from = need(arg, argv[++i]);
+        break;
+      case '--dir':
+        opts.cacheDir = need(arg, argv[++i]);
+        break;
+      case '--variant':
+        opts.variant = need(arg, argv[++i]);
+        break;
+      case '--accept-android-sdk-license':
+        opts.acceptSdkLicense = true;
+        break;
+      case '--sdkmanager':
+        opts.sdkmanager = need(arg, argv[++i]);
+        break;
+      case '--release-metadata':
+        opts.releaseMetadata = need(arg, argv[++i]);
+        break;
       case '--java':
         opts.java = need(arg, argv[++i]);
         break;
@@ -489,6 +546,8 @@ function parseArgs(argv) {
         positional.push(arg);
     }
   }
+  opts.apkFlag = apkFlag;
+  opts.aabFlag = aabFlag;
   return { positional, opts };
 }
 
@@ -774,6 +833,9 @@ async function main(argv) {
   }
   if (command === 'build') {
     return runBuild(target, opts);
+  }
+  if (command === 'toolchain') {
+    return runToolchain(target, opts);
   }
   if (command !== 'generate-yail') {
     throw new Error(`Unknown command: ${command}\n\n${usage()}`);
@@ -1207,6 +1269,43 @@ async function runBuild(target, opts) {
   console.log(`  signing: ${result.keystore}`);
   console.log(`  bytes: ${result.bytes}`);
   console.log(`  time: ${(result.durationMs / 1000).toFixed(1)}s`);
+  return 0;
+}
+
+async function runToolchain(subcommand, opts) {
+  if (subcommand !== 'install') {
+    throw new Error(
+      `Unknown toolchain subcommand: ${subcommand || '(missing)'}\n\n${commandHelp('toolchain')}`
+    );
+  }
+  if (opts.aabFlag && opts.variant && opts.variant !== 'full') {
+    throw new Error(
+      `Options --aab and --variant ${opts.variant} cannot be used together; --aab installs the full variant`
+    );
+  }
+  // Explicit --variant wins; --aab requests full; otherwise the installer
+  // defaults to apk when that variant artifact is available for the platform.
+  const variant = opts.variant || (opts.aabFlag ? 'full' : undefined);
+  const result = await installToolchain({
+    from: opts.from,
+    sdkPath: opts.sdk,
+    cacheRoot: opts.cacheDir,
+    variant,
+    acceptSdkLicense: Boolean(opts.acceptSdkLicense),
+    interactive: Boolean(process.stdin.isTTY && process.stdout.isTTY),
+    sdkmanagerPath: opts.sdkmanager,
+    releaseMetadataPath: opts.releaseMetadata,
+    log: opts.verbose ? (message) => console.log(`[toolchain] ${message}`) : () => {},
+  });
+  console.log(`Installed toolchain ${result.variant} for ${result.platform}`);
+  console.log(`  toolchain: ${result.toolchainDir}`);
+  console.log(`  capabilities: ${result.capabilities.join(', ')}`);
+  console.log(`  archive: ${result.archive.source}`);
+  console.log(`  archive sha256: ${result.archive.sha256}`);
+  if (result.sdk) {
+    console.log(`  sdk payload: ${result.sdk.dir} (${result.sdk.sourceType})`);
+    console.log(`  sdk entries: ${result.sdk.entries}`);
+  }
   return 0;
 }
 

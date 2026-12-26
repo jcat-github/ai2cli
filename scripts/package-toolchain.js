@@ -25,8 +25,45 @@ const DEFAULT_LICENSE_ROOT = path.join(__dirname, 'toolchain-licenses');
 const UPSTREAM_REPO = 'https://github.com/mit-cml/appinventor-sources.git';
 const UPSTREAM_COMMIT = '7109052d8fd0dac78c54d3bf711e00d787ea04ce';
 const VARIANT_CAPABILITIES = {
+  apk: ['apk'],
   full: ['apk', 'aab'],
 };
+const HOST_TOOL_DIRS = { linux: 'linux', darwin: 'mac', win32: 'windows' };
+const APK_SUPPORTED_PLATFORMS = ['linux-x64', 'darwin-x64', 'darwin-arm64', 'win32-x64'];
+const APK_COMMON_SDK_ENTRIES = new Set([
+  'files/android.jar',
+  'tools/d8.jar',
+  'tools/apksigner.jar',
+  'tools/org.apache.http.legacy.jar',
+]);
+// run/lib JARs proven unused by the CLI APK and full-variant AAB build paths
+// (JVM class-load traces on real builds plus jdeps: only the buildserver HTTP
+// server mode, iOS tasks, or no class at all reference these). They are
+// excluded from both variants; `manifest.excludedJars` records their source
+// hashes. Do not remove a JAR here without re-running the real-build evidence.
+const CLI_UNUSED_JARS = new Set([
+  'activation-1.1.jar',
+  'aopalliance-repackaged-2.6.1.jar',
+  'grizzly-framework-2.4.4.jar',
+  'grizzly-http-2.4.4.jar',
+  'grizzly-http-server-2.4.4.jar',
+  'hk2-api-2.6.1.jar',
+  'hk2-locator-2.6.1.jar',
+  'hk2-utils-2.6.1.jar',
+  'jakarta.annotation-api-1.3.5.jar',
+  'jakarta.inject-2.6.1.jar',
+  'jakarta.validation-api-2.0.2.jar',
+  'jakarta.ws.rs-api-2.1.6.jar',
+  'jaxb-api-2.1.jar',
+  'jersey-client-2.41.jar',
+  'jersey-common-2.41.jar',
+  'jersey-container-grizzly2-http-2.41.jar',
+  'jersey-hk2-2.41.jar',
+  'jersey-server-2.41.jar',
+  'mail-1.4.jar',
+  'osgi-resource-locator-1.0.3.jar',
+  'stax-api-1.0-2.jar',
+]);
 
 function sha256(buffer) {
   return crypto.createHash('sha256').update(buffer).digest('hex');
@@ -42,7 +79,7 @@ function helpText() {
     '  --source <dir>        Provisioned toolchain directory (default: .toolchain/buildserver)',
     '  --out <archive.zip>   Output OSS toolchain archive (default: dist/ai2cli-toolchain-full-<platform>.zip)',
     '  --sdk-out <dir>       Write stripped SDK resources to this external classpath directory',
-    '  --variant <full>      Toolchain variant (default: full)',
+    '  --variant <apk|full>  Toolchain variant (default: full; apk is host-specific)',
     '  --platform <id>       Override platform id (default: <source platform>-<source arch>)',
     '  --upstream-commit <sha> Override upstream commit',
     '  --catalog <file>      Per-JAR license catalog (default: scripts/toolchain-licenses.json)',
@@ -112,6 +149,57 @@ function parseArgs(argv) {
     );
   }
   return options;
+}
+
+function hostToolDirForPlatform(platform) {
+  const platformName = String(platform || '').split('-')[0];
+  return HOST_TOOL_DIRS[platformName] || null;
+}
+
+/**
+ * Split the stripped SDK resources into the payload a variant needs and the
+ * entries dropped for that variant. The full variant keeps every resource; the
+ * apk variant keeps only files/android.jar, the APK tool JARs (d8, apksigner,
+ * org.apache.http.legacy) and the host platform's native tools, dropping
+ * bundletool.jar, legacy dx.jar, and non-host platform tools.
+ */
+function selectSdkPayloadEntries(sourceEntries, variant, platform) {
+  if (variant === 'full') {
+    return {
+      kept: sourceEntries.map((entry) => ({ ...entry })),
+      removed: [],
+    };
+  }
+  if (variant !== 'apk') {
+    throw new Error(`Unsupported variant "${variant}"`);
+  }
+  if (!APK_SUPPORTED_PLATFORMS.includes(platform)) {
+    throw new Error(
+      `The apk variant is not supported for platform ${platform} ` +
+        `(supported: ${APK_SUPPORTED_PLATFORMS.join(', ')}). ` +
+        'Package the full variant for this host instead.'
+    );
+  }
+  const hostDir = hostToolDirForPlatform(platform);
+  const kept = [];
+  const removed = [];
+  for (const entry of sourceEntries) {
+    const name = entry.path;
+    if (APK_COMMON_SDK_ENTRIES.has(name) || name.startsWith(`tools/${hostDir}/`)) {
+      kept.push({ ...entry });
+      continue;
+    }
+    let reason = 'not-required-for-apk-payload';
+    if (name === 'tools/bundletool.jar') {
+      reason = 'aab-only';
+    } else if (name === 'tools/dx.jar') {
+      reason = 'legacy-dx-unused';
+    } else if (/^tools\/(linux|mac|windows)\//.test(name)) {
+      reason = 'non-host-platform';
+    }
+    removed.push({ ...entry, reason });
+  }
+  return { kept, removed };
 }
 
 function isSdkBinaryName(name) {
@@ -405,6 +493,22 @@ function archiveFileRecords(entries) {
 }
 
 function renderLicenseReadme(manifestInfo) {
+  const variant = manifestInfo.variant || 'full';
+  const sdkPayloadLines =
+    variant === 'apk'
+      ? [
+          'Variant `apk` (APK-only): the external SDK payload requires `files/android.jar`,',
+          '`tools/d8.jar`, `tools/apksigner.jar`, `tools/org.apache.http.legacy.jar`, and the',
+          'host platform `tools/<host>/` aapt/aapt2/zipalign binaries with their native',
+          'libraries. `bundletool.jar`, legacy `dx.jar`, and non-host platform tools are',
+          'excluded from the payload and their source hashes are recorded under',
+          '`sdkPayload.removedEntries` in `manifest.json`.',
+        ]
+      : [
+          'Variant `full` (APK + AAB): the external SDK payload requires every stripped',
+          'resource (`files/android.jar` and all `tools/**` entries, including',
+          '`bundletool.jar` and the host platform native tools).',
+        ];
   return [
     '# ai2cli toolchain license bundle',
     '',
@@ -418,6 +522,8 @@ function renderLicenseReadme(manifestInfo) {
     'dx, aapt/aapt2/zipalign, and native runtime libraries) is **not** included in this archive.',
     'It must be obtained separately from an existing local Android SDK, from Google\'s official',
     'SDK repository after accepting the Android SDK License, or from a user-provided archive.',
+    '',
+    ...sdkPayloadLines,
     '',
     `Upstream commit: ${manifestInfo.upstreamCommit}`,
     `Source BuildServer.jar SHA-256: ${manifestInfo.sourceBuildServerSha256}`,
@@ -453,13 +559,25 @@ function packageToolchain(options = {}) {
   }
 
   const catalog = readCatalog(catalogPath);
-  const jarNames = fs
+  const allJarNames = fs
     .readdirSync(libDir)
     .filter((name) => name.endsWith('.jar'))
     .sort();
-  if (!jarNames.includes('BuildServer.jar')) {
+  if (!allJarNames.includes('BuildServer.jar')) {
     throw new Error('Source run/lib is missing BuildServer.jar');
   }
+  const excludedJarNames = allJarNames.filter((name) => CLI_UNUSED_JARS.has(name));
+  const jarNames = allJarNames.filter((name) => !CLI_UNUSED_JARS.has(name));
+  const excludedJars = excludedJarNames.map((name) => {
+    const data = fs.readFileSync(path.join(libDir, name));
+    return {
+      path: `run/lib/${name}`,
+      name,
+      bytes: data.length,
+      sha256: sha256(data),
+      reason: 'not-loaded-by-cli-apk-or-aab-build-paths',
+    };
+  });
 
   const sourceBuildServer = fs.readFileSync(mainJarPath);
   const sourceBuildServerSha256 = sha256(sourceBuildServer);
@@ -549,17 +667,24 @@ function packageToolchain(options = {}) {
 
   // License README needs manifest fields, which are computed after file records.
   const removedEntries = stripped.removed;
-  const sdkPayloadEntries = removedEntries
+  const sourceSdkEntries = removedEntries
     .map((entry) => ({
       path: entry.name,
       bytes: entry.data.length,
       sha256: sha256(entry.data),
     }))
     .sort((a, b) => a.path.localeCompare(b.path));
+  const sdkPayloadSelection = selectSdkPayloadEntries(sourceSdkEntries, variant, platform);
+  const sdkPayloadEntries = sdkPayloadSelection.kept;
+  const keptSdkPaths = new Set(sdkPayloadEntries.map((entry) => entry.path));
+  const overlayEntries = removedEntries.filter((entry) =>
+    keptSdkPaths.has(entry.name.replace(/\\/g, '/').replace(/^\/+/, ''))
+  );
 
   const manifestPlaceholder = {
     upstreamCommit,
     sourceBuildServerSha256,
+    variant,
   };
   archiveEntries.push({
     name: 'licenses/README.md',
@@ -610,6 +735,7 @@ function packageToolchain(options = {}) {
         'Place the external SDK resource directory after run/lib/* on the classpath so Compiler.class.getResource("/files/android.jar") and "/tools/**" resolve there.',
     },
     jars: jarNames,
+    excludedJars,
     files: fileRecords,
     licenses: archiveEntries
       .map((entry) => entry.name)
@@ -627,7 +753,10 @@ function packageToolchain(options = {}) {
       license:
         'Android SDK License Agreement; obtain from an existing local Android SDK, Google\'s official SDK repository after license acceptance, or a user-provided archive',
       classpathDirectory: 'external SDK resource directory with files/android.jar and tools/**',
+      sourceEntries: sourceSdkEntries,
       entries: sdkPayloadEntries,
+      removedEntries: sdkPayloadSelection.removed,
+      removedBytes: sdkPayloadSelection.removed.reduce((total, entry) => total + entry.bytes, 0),
     },
   };
 
@@ -639,7 +768,7 @@ function packageToolchain(options = {}) {
 
   assertSdkOutUsable(options.sdkOutDir);
   if (options.sdkOutDir) {
-    writeSdkOverlay(options.sdkOutDir, removedEntries);
+    writeSdkOverlay(options.sdkOutDir, overlayEntries);
   }
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
@@ -659,7 +788,10 @@ function packageToolchain(options = {}) {
     sdkOutDir: options.sdkOutDir ? path.resolve(options.sdkOutDir) : null,
     manifest,
     sbom,
+    excludedJars,
     removedSdkEntries: removedEntries.map((entry) => entry.name).sort(),
+    sdkOverlayEntries: overlayEntries.map((entry) => entry.name).sort(),
+    excludedSdkEntries: sdkPayloadSelection.removed.map((entry) => entry.path).sort(),
   };
 }
 
@@ -690,9 +822,14 @@ if (require.main === module) {
 }
 
 module.exports = {
+  VARIANT_CAPABILITIES,
+  APK_SUPPORTED_PLATFORMS,
+  CLI_UNUSED_JARS,
   parseArgs,
   packageToolchain,
   stripBuildServerJar,
+  selectSdkPayloadEntries,
+  hostToolDirForPlatform,
   readJarLicenseEntries,
   findSdkLeaksInNames,
   findSdkLeaksInJar,

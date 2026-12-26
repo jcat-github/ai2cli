@@ -1,7 +1,7 @@
 # Lightweight APK Build — Implementation Plan
 
 Date: 2026-12-26
-Status: Proposed
+Status: Phases 0–3 complete (2026-12-26); Phase 4 retired (no-go, decision recorded below); release/cross-platform verification and public counsel sign-off remain open
 
 Aegis Visibility: this plan exists because the toolchain is a distribution and compatibility
 surface owned by several files; the prebuilt-install, cache, and variant work must keep the
@@ -292,6 +292,16 @@ Purpose: remove git and Ant from the release-build prerequisite path.
   `run/lib/BuildServer.jar` must exist, and the archive must contain no Android SDK binaries.
   Unit-test archive layout/manifest generation with fixtures.
 
+Status: complete (2026-12-26). `scripts/package-toolchain.js` repackages `BuildServer.jar`
+without `files/android.jar` or `tools/**`, writes the stripped resources only to the external
+`--sdk-out` overlay, and emits a schema-2 manifest with variant/platform/capabilities, the full
+file list with SHA-256, upstream commit, source and repackaged `BuildServer.jar` hashes, license
+gate status, and the required SDK payload entries. `scripts/toolchain-licenses.json` plus
+`scripts/toolchain-licenses/**` provide the per-JAR license/notice catalog and the SDK component
+notices. `.github/workflows/toolchain-release.yml` runs the package gate and refuses upload on
+SDK leaks or missing notices. `test/package-toolchain.test.js` covers layout, manifest/SBOM,
+license failures, and SDK-leak rejection.
+
 ### Task 1.2 — Add toolchain resolution, validation, and installation
 
 - Files: new `src/toolchain.js`; `src/build.js`, `src/inspect.js`, `src/cli.js`,
@@ -309,6 +319,26 @@ Purpose: remove git and Ant from the release-build prerequisite path.
   intact. Run `ai2cli toolchain install --from <local-archive> --sdk <local-sdk>` on a clean
   cache and then `doctor`. A real APK build must prove the external SDK classpath fallback.
 
+Status: complete (2026-12-26). `src/toolchain.js` implements the cache root, resolution order
+(explicit `--toolchain`/`AI2CLI_TOOLCHAIN` → user-cache → legacy `.toolchain/buildserver`),
+schema-2 manifest and capability validation, archive checksum verification, zip-slip-safe
+extraction, atomic replace with rollback, and SDK payload install from a prepared directory,
+Android SDK root, payload `.zip`, or `sdkmanager` after license acceptance. The installer records
+the SDK source and per-file checksums in `install.json`; `build` and `doctor` use the shared
+resolver, and `buildJavaCommand` appends the external SDK classpath directory after `run/lib/*`.
+`build` never downloads. `scripts/toolchain-release.json` tracks release archive URLs/checksums;
+`--from` accepts local archives and verifies them when a published checksum exists.
+
+Interactive license acceptance (added after user feedback): when SDK components are needed and
+no `--sdk`/`ANDROID_HOME` source exists, a TTY install prints the Android SDK License notice and
+asks `Accept Android SDK License? [y/N]` (default No); only an explicit `y` runs `sdkmanager`.
+`--accept-android-sdk-license` remains the non-interactive/CI path, and a non-TTY install without
+the flag fails with the existing actionable SDK message. No SDK binary is bundled or mirrored.
+`test/toolchain.test.js` covers precedence, legacy fallback, corrupt/invalid/missing manifests,
+archive checksum mismatch, missing SDK payload, unsafe archive paths, non-atomic failure leaving
+the previous install intact, SDK source types, the prompt default/accept paths, and the
+non-TTY failure.
+
 ### Task 1.3 — Make missing-Java/missing-toolchain errors point at the new path
 
 - Files: `src/build.js`, `src/cli.js`, `src/inspect.js`; `README.md`, `SKILL.md`.
@@ -319,6 +349,15 @@ Purpose: remove git and Ant from the release-build prerequisite path.
   hosted build client.
 - Check: update `test/build.test.js` expectation for the actionable error and `doctor` tests.
   `README.md` release-build instructions must be reproducible on a machine with only Node+JDK.
+
+Status: complete (2026-12-26). Missing-toolchain, missing-SDK, and missing-Java messages point to
+`ai2cli toolchain install` and the `ai2cli export` + hosted/CI fallback; legacy source
+provisioning is described only as a maintainer option. `doctor` reports the JDK, the resolved
+toolchain path/source/variant/capabilities (and SDK payload), and labels Ant as source
+provisioning only; a missing JDK points at the export + hosted/CI fallback. CLI global and
+command help document `toolchain install`, `--sdk`, `--from`, `--dir`, `--variant`,
+`--accept-android-sdk-license`, and `--sdkmanager`. README and SKILL.md describe the installed
+toolchain path, SDK sources, offline builds, and the no-JDK fallback.
 
 ### Task 1.4 — Apply the license gate and assemble the notice bundle
 
@@ -338,6 +377,51 @@ Purpose: remove git and Ant from the release-build prerequisite path.
   archive or if the notice bundle is incomplete. A recorded sign-off confirms the split
   before any upload.
 
+Status: complete (2026-12-26). `docs/TOOLCHAIN_LICENSE_REVIEW.md` records the gate decision, the
+split design, the post-split packaging/real-build evidence, and the residual note on native SDK
+tool provenance; `THIRD_PARTY_NOTICES.md` is synchronized with the OSS archive, the externally
+supplied SDK payload, the interactive license prompt, and the per-component notices under
+`scripts/toolchain-licenses/sdk/`. Packaging and the release workflow fail on any SDK leak or
+missing per-JAR license/notice coverage. Review sign-off is recorded as compliance engineering
+evidence; a public release should still receive counsel sign-off.
+
+### Phase 1 Results
+
+Commands run on 2026-12-26 (Node v26.13.1, JDK 17.0.20.1 auto-detected, linux-x64):
+
+```sh
+TMP=$(mktemp -d /tmp/ai2cli-phase1-verify-XXXXXX)
+node scripts/package-toolchain.js --source .toolchain/buildserver \
+  --out "$TMP/ai2cli-toolchain.zip" --sdk-out "$TMP/sdk-overlay"
+XDG_CACHE_HOME="$TMP/xdg" node bin/ai2cli.js toolchain install \
+  --from "$TMP/ai2cli-toolchain.zip" --sdk "$TMP/sdk-overlay" --dir "$TMP/xdg/ai2cli"
+XDG_CACHE_HOME="$TMP/xdg" node bin/ai2cli.js doctor
+cp -r examples/sample-project "$TMP/sample-project"
+XDG_CACHE_HOME="$TMP/xdg" node bin/ai2cli.js build "$TMP/sample-project" \
+  --apk --out "$TMP/artifact.apk" --dex-cache "$TMP/dex-cache"
+node scripts/verify-build.js --toolchain \
+  "$TMP/xdg/ai2cli/toolchain/7109052d8fd0dac78c54d3bf711e00d787ea04ce/full/linux-x64" \
+  --sdk-classpath "$TMP/xdg/ai2cli/sdk/directory-<hash>" \
+  --android-tools "$TMP/xdg/ai2cli/sdk/directory-<hash>/tools" \
+  --dex-cache "$TMP/dex-cache" --ext aab
+```
+
+| Check | Result |
+| --- | --- |
+| OSS archive | 46,044,845 bytes; 135 file entries; 41 `run/lib/*.jar`; 93 `licenses/` files; 17 SDK resources (108,204,211 bytes) moved to the external overlay |
+| SDK leak scan | No `tools/`, `android.jar`, `d8`/`apksigner`/`bundletool`/`dx` JARs, `aapt`/`aapt2`/`zipalign`, or native SDK libraries in the archive or any archived JAR |
+| License gate | 41/41 JARs covered; `manifest.licenseGate.passed === true`; SBOM lists every JAR |
+| Install | `toolchain install --from --sdk --dir` installed `full/linux-x64`; `doctor` reports `[READY] buildserver toolchain ... (variant full, source user-cache, capabilities apk+aab; SDK payload: ...)` |
+| Real APK | 3,773,982 bytes, 442 entries; `apksigner verify`, `zipalign -c`, and `aapt2 dump badging` pass (cold build 139.7 s) |
+| Real AAB | 3,524,020 bytes, 425 entries; `bundletool validate` passes (26.7 s with the warmed DEX cache) |
+| `npm test` | 184 tests, 182 passed, 2 skipped (Chromium and gated real-build integration), 0 failed |
+
+The archive is built from the provisioned source toolchain; no Android SDK binary is published.
+Temporary verification directories were under `/tmp` and were removed after recording results.
+The default online download path is still gated on publishing a release archive and recording
+its URL/SHA-256 in `scripts/toolchain-release.json`; `--from <archive>` is the working install
+path until that release step is performed.
+
 ## Phase 2 — Cache And Rebuild Efficiency
 
 Purpose: make repeat builds fast without changing artifact semantics.
@@ -351,6 +435,17 @@ Purpose: make repeat builds fast without changing artifact semantics.
 - Check: unit tests assert default path, override precedence, and that two toolchain
   fingerprints do not share a default cache dir. Real build twice from the same project and
   compare cold/warm durations; record results.
+
+Status: complete (2026-12-26). `src/toolchain.js` now owns `toolchainFingerprint`,
+`defaultDexCacheDir`, and `resolveDexCacheDir` on top of the existing `resolveCacheRoot` API;
+`src/build.js` resolves `--dex-cache` → `AI2CLI_DEX_CACHE` → the toolchain-scoped default and
+creates the chosen directory only when a build runs. Schema-2 fingerprints cover the upstream
+commit, variant, platform, capabilities, buildserver/bundled file checksums, and the actual SDK
+payload checksums; legacy/source toolchains without a manifest are keyed by the pinned upstream
+commit plus the actual `BuildServer.jar` content hash. Unit tests cover default path, override
+precedence, distinct fingerprints (commit, variant, buildserver, manifest and actual SDK
+payload), lazy creation, and legacy fallback. Real-build cold/warm results are in Phase 2
+Results.
 
 ### Task 2.2 — Optionally pre-seed the release cache with fixed-runtime entries
 
@@ -368,12 +463,67 @@ Purpose: make repeat builds fast without changing artifact semantics.
   not safe across processes, either pre-seed entries before first use or scope locks/fallback
   caches so parallel builds cannot observe partially written `.dex` files.
 
+Status: dropped after evaluation (2026-12-26). Pre-seeding showed a large measured benefit
+(Phase 2 Results), but it is not feasible to ship safely in this phase: the entries are produced
+by the `d8` in the user-supplied external Android SDK payload, and upstream cache keys depend
+only on input content, so shipping a fixed preseed cannot be verified against the user's
+build-tools version; publishing opaque `.dex` blobs derived from runtime/support libraries would
+require extending the license review/SBOM gate beyond the current per-JAR coverage; and
+enabling preseed would still require cross-process cache locking or fallback caches for
+concurrent first builds. Packaging would also require running a full sample build inside the
+release workflow. The measured evidence is recorded below as follow-up input, and only Task 2.1
+is kept.
+
 ### Task 2.3 — Document cache lifecycle
 
 - Files: `README.md`, `SKILL.md`.
 - Change: document cache location, that it is safe to delete, that it is keyed by toolchain,
   and how to opt out with a fresh `--dex-cache` directory. No new cleanup command is required.
 - Check: docs match actual defaults and CLI help.
+
+Status: complete (2026-12-26). README now has a "DEX cache lifecycle" section covering the OS
+cache paths, fingerprint inputs (including legacy fallback), safe deletion, toolchain keying,
+and exact `--dex-cache`/`AI2CLI_DEX_CACHE` opt-out/override behavior. SKILL.md documents the same
+default and override. Global, build-command, and environment-variable CLI help describe the
+user-cache default instead of the retired `.toolchain/dex-cache`.
+
+### Phase 2 Results
+
+Commands run on 2026-12-26 (Node v26.13.1, JDK 17.0.20.1 auto-detected, linux-x64, legacy
+`.toolchain/buildserver`):
+
+```sh
+TMP=$(mktemp -d /tmp/ai2cli-phase2-verify-XXXXXX)
+cp -r examples/sample-project "$TMP/sample-project"
+XDG_CACHE_HOME="$TMP/xdg" node bin/ai2cli.js build "$TMP/sample-project" \
+  --apk --out "$TMP/cold.apk" --toolchain .toolchain/buildserver
+XDG_CACHE_HOME="$TMP/xdg" node bin/ai2cli.js build "$TMP/sample-project" \
+  --apk --out "$TMP/warm.apk" --toolchain .toolchain/buildserver
+XDG_CACHE_HOME="$TMP/xdg2" node bin/ai2cli.js build "$TMP/sample-project" \
+  --apk --out "$TMP/override.apk" --toolchain .toolchain/buildserver \
+  --dex-cache "$TMP/explicit-dex"
+
+# Task 2.2 evaluation (different project, fresh cache vs sample-build cache copy):
+node scripts/verify-build.js --project examples/simple-clicker \
+  --toolchain .toolchain/buildserver --dex-cache /tmp/ai2cli-phase2-dex-fresh --ext apk
+cp -a /tmp/ai2cli-phase0-dex-cache /tmp/ai2cli-phase2-dex-seeded
+node scripts/verify-build.js --project examples/simple-clicker \
+  --toolchain .toolchain/buildserver --dex-cache /tmp/ai2cli-phase2-dex-seeded --ext apk
+```
+
+| Check | Result |
+| --- | --- |
+| Default cache location | `<xdg>/ai2cli/dex/b91a459fd933f4cb014d6383d74c1b74f065d9b57c14b967029fca79494d5c21/` for the provisioned legacy toolchain; 35 cache files, 6,849,836 bytes |
+| Cold APK (empty default cache) | 111.3 s, 3,773,982 bytes, exit 0 |
+| Warm APK (same default cache) | 20.3 s, 3,773,982 bytes, exit 0; 5.48x faster (81.8% less time) |
+| Explicit `--dex-cache` override | 35 cache files written to the explicit directory (cold 110.6 s, exit 0); the XDG default `dex/` directory was not created |
+| Task 2.2 fresh project cache | `examples/simple-clicker` cold: 110,677 ms, 442 entries, verification ok |
+| Task 2.2 sample-preseeded cache | Same project with the sample-build cache copied in: 21,265 ms, 442 entries, verification ok; all 35 entries reused with no new files (5.20x faster, 80.8% less time) |
+| `npm test` | 189 tests, 187 passed, 2 skipped (Chromium and gated real-build integration), 0 failed |
+
+Task 2.2 was evaluated as beneficial in timing but dropped from this phase for the shipping,
+license-gate, and concurrency reasons recorded above. Temporary verification directories were
+under `/tmp` and were removed after recording results.
 
 ## Phase 3 — Trim The Payload For APK-Only Installs
 
@@ -393,6 +543,23 @@ Purpose: reduce disk/download size beyond removing the duplicate `tools/` tree.
   signature, and zipalign against the full variant. Confirm `--aab` is rejected before Java
   startup when the installed variant lacks `aab`.
 
+Status: complete (2026-12-26). `scripts/package-toolchain.js` now accepts `--variant apk`
+(capabilities `["apk"]`) alongside `full` (`["apk", "aab"]`), keeps the same repackaged
+`BuildServer.jar` in both archives, and writes only the variant's required SDK entries to the
+external overlay. The `apk` payload keeps `files/android.jar`, `d8.jar`, `apksigner.jar`,
+`org.apache.http.legacy.jar`, and host `aapt`/`aapt2`/`zipalign` + native libraries; it drops
+`bundletool.jar`, `dx.jar`, and non-host tools and records all 17 source entries/hashes plus
+the variant-removed entries with reasons in `manifest.json.sdkPayload`. Unsupported `apk` hosts
+are rejected with a message pointing at the `full` variant. `src/toolchain.js` validates that
+manifest capabilities exactly match the variant, defaults an unspecified online install to
+`apk` when the platform's `apk` archive is published (else `full`), defaults `--from` to the
+archive's own variant, and keeps `--variant`/`--aab` explicit. `ai2cli toolchain install --aab`
+installs `full` and conflicts with a non-full `--variant`; `--aab` against an `apk`-only install
+fails before Java with `ai2cli toolchain install --variant full (or ai2cli toolchain install
+--aab)`. Tests cover variant capabilities, packaging overlay entries/removed records, unsupported
+hosts, default/explicit install variant selection, CLI `--aab`/`--variant` behavior, fingerprint
+differences, and AAB rejection before the runner is invoked.
+
 ### Task 3.2 — Dependency trim of `run/lib` (evidence-driven)
 
 - Files: `scripts/package-toolchain.js`, release manifest.
@@ -403,6 +570,24 @@ Purpose: reduce disk/download size beyond removing the duplicate `tools/` tree.
   if a JAR cannot be proven removable, leave it and record why. Stop this task if savings are
   below 5 MB.
 
+Status: complete (2026-12-26). Evidence: JVM class-load traces from real sample APK and AAB
+builds (union loaded JARs: 13 of 41) plus recursive `jdeps` analysis showed that the
+`com.google.appinventor.buildserver.BuildServer` HTTP-server class references the
+Grizzly/Jersey/HK2/Jakarta WS stack and only iOS tasks reference `jaxb`/`dd-plist`; none of
+those classes load on the CLI `Main` APK/AAB path. 21 JARs (Grizzly, Jersey, HK2,
+`jakarta.*`, `jaxb-api`, `stax-api`, `aopalliance-repackaged`, `osgi-resource-locator`,
+`mail`, `activation`) are excluded from both variants by the declared `CLI_UNUSED_JARS` list
+in `scripts/package-toolchain.js`; their source bytes/SHA-256 are recorded in
+`manifest.json.excludedJars` and in the SBOM gate they no longer need coverage because they
+are not distributed. Savings: 5,571,667 raw JAR bytes (5.31 MiB); the OSS archive shrank from
+46,044,844/46,045,176 bytes to 40,791,601/40,791,774 bytes (5,253,243 / 5,253,402 bytes), above
+the 5 MB stop threshold. Left in place (not proven safe or not needed for threshold):
+`bcprov`/`bcpkix` (used by `EncryptionUtils`/iOS crypto), `dd-plist` (iOS), `javassist`,
+`builder-model`, `CommonConstants`, and `CommonVersion` (unloaded in the sample traces but
+possibly used by untested iOS/component paths). No upstream class code was changed. Real
+trimmed-toolchain builds succeeded for sample APK, sample AAB, and an extension-containing
+project on both variants.
+
 ### Task 3.3 — Cross-platform smoke and release matrix
 
 - Files: release workflow, docs.
@@ -411,11 +596,99 @@ Purpose: reduce disk/download size beyond removing the duplicate `tools/` tree.
 - Check: on each supported OS/arch, install from the published or local archive, build sample
   APK, run verifier; download and install are offline after acquisition.
 
+Status: complete where feasible (2026-12-26); mac/windows smoke not executed in this
+environment. Supported host platforms for the `apk` variant are `linux-x64`, `darwin-x64`,
+`darwin-arm64`, and `win32-x64` (matching the native tool payloads in `BuildServer.jar`);
+unsupported hosts stay on `full`, and packaging rejects an unsupported `apk` host with an
+actionable message. `.github/workflows/toolchain-release.yml` now packages both `apk` and
+`full` for all four supported platforms, gates each archive on capabilities/SDK leaks/notice
+coverage, deletes local SDK overlays before uploading, and uploads only OSS archives +
+checksums. `scripts/toolchain-release.json` declares both variant maps. README, SKILL.md,
+THIRD_PARTY_NOTICES.md, and `docs/TOOLCHAIN_LICENSE_REVIEW.md` were updated with variant
+behavior, supported hosts, unsupported-host fallback, and measured sizes. Linux-x64 packaging,
+install, real APK/AAB builds, verifier checks, and the extension-project build were executed
+here; mac/windows host installs/builds were not executed. The public release download path is
+still unpopulated in `scripts/toolchain-release.json` (no release run), so the apk default for
+online installs is covered by unit tests and local `--from` installs only.
+
+### Phase 3 Results
+
+Commands run on 2026-12-26 (Node v26.13.1, JDK 17.0.20.1 auto-detected, linux-x64, JDK
+`/home/jason/android_app/toolchain/jdk17`):
+
+```sh
+TMP=$(mktemp -d /tmp/ai2cli-phase3-final-XXXXXX)
+node scripts/package-toolchain.js --source .toolchain/buildserver --variant apk \
+  --platform linux-x64 --out "$TMP/ai2cli-toolchain-apk-linux-x64.zip" --sdk-out "$TMP/sdk-apk"
+node scripts/package-toolchain.js --source .toolchain/buildserver --variant full \
+  --platform linux-x64 --out "$TMP/ai2cli-toolchain-full-linux-x64.zip" --sdk-out "$TMP/sdk-full"
+XDG_CACHE_HOME="$TMP/xdg-apk" node bin/ai2cli.js toolchain install \
+  --from "$TMP/ai2cli-toolchain-apk-linux-x64.zip" --sdk "$TMP/sdk-apk" \
+  --dir "$TMP/xdg-apk/ai2cli"
+XDG_CACHE_HOME="$TMP/xdg-full" node bin/ai2cli.js toolchain install \
+  --from "$TMP/ai2cli-toolchain-full-linux-x64.zip" --sdk "$TMP/sdk-full" \
+  --dir "$TMP/xdg-full/ai2cli"
+cp -r examples/sample-project "$TMP/sample-project"
+XDG_CACHE_HOME="$TMP/xdg-apk" node bin/ai2cli.js build "$TMP/sample-project" \
+  --apk --out "$TMP/artifact-apk.apk" --dex-cache "$TMP/dex-cache"
+XDG_CACHE_HOME="$TMP/xdg-apk" node bin/ai2cli.js build "$TMP/sample-project" \
+  --aab --out "$TMP/artifact.aab" --dex-cache "$TMP/dex-cache"   # expected early failure
+XDG_CACHE_HOME="$TMP/xdg-full" node bin/ai2cli.js build "$TMP/sample-project" \
+  --aab --out "$TMP/artifact.aab" --dex-cache "$TMP/dex-cache-aab"
+node scripts/verify-build.js \
+  --toolchain "$TMP/xdg-apk/ai2cli/toolchain/7109052d8fd0dac78c54d3bf711e00d787ea04ce/apk/linux-x64" \
+  --sdk-classpath "$TMP/xdg-apk/ai2cli/sdk/directory-<hash>" \
+  --android-tools "$TMP/sdk-apk/tools" --dex-cache "$TMP/dex-cache" --ext apk
+node scripts/verify-build.js \
+  --toolchain "$TMP/xdg-full/ai2cli/toolchain/7109052d8fd0dac78c54d3bf711e00d787ea04ce/full/linux-x64" \
+  --sdk-classpath "$TMP/xdg-full/ai2cli/sdk/directory-<hash>" \
+  --android-tools "$TMP/sdk-full/tools" --dex-cache "$TMP/dex-cache-aab" --ext aab
+npm test
+```
+
+| Check | Result |
+| --- | --- |
+| `apk` OSS archive | 40,791,774 bytes; unpacked 42,188,884 bytes / 62 files; 20 `run/lib/*.jar`; 21 excluded JARs (5,571,667 source bytes); capabilities `["apk"]`; 0 SDK leaks; license gate passed |
+| `full` OSS archive | 40,791,601 bytes; unpacked 42,188,307 bytes / 62 files; same 20 JARs / 21 excluded; capabilities `["apk", "aab"]`; same repackaged `BuildServer.jar` SHA-256 `dec08ab2...fca21`; 0 SDK leaks; license gate passed |
+| External SDK overlay | `apk`: 8 files / 59,532,160 bytes (android.jar, d8, apksigner, http legacy, linux aapt/aapt2/zipalign/libc++); `full`: 17 files / 108,204,211 bytes; removed apk entries = bundletool, dx, mac/windows tools with reasons recorded |
+| Install default | `--from` apk archive with no `--variant` installed `apk/linux-x64` with capabilities `apk`; `--from` full archive installed `full`; explicit `--variant full`/`--aab` installs full; `--aab --variant apk` rejected before install |
+| Doctor | `[READY] buildserver toolchain: ... (variant apk, source explicit, capabilities apk; SDK payload: ...)`; core `Result: OK` |
+| Real APK (`apk` variant) | 3,773,982 bytes / 442 entries; cold build 110.8 s; warm verify build 20.5 s; `apksigner verify`, `zipalign -c`, `aapt2 dump badging` all pass |
+| AAB on `apk`-only install | exit 1 before `Running buildserver` / Java spawn: `Toolchain at ... (variant apk) does not support AAB builds. Install a variant with the "aab" capability: ai2cli toolchain install --variant full (or ai2cli toolchain install --aab)` |
+| Real AAB (`full` variant) | CLI build 3,524,023 bytes; verify build 3,524,064 bytes / 425 entries; warm 19.9 s; `bundletool validate` passes |
+| Extension-containing project | Compiled a real synthetic extension class into an `.aix` + `component_build_info.json`; trimmed `apk` build produced 3,773,982 bytes / 442 entries with extension class present in `classes.dex` and all APK checks passing; trimmed `full` AAB produced 3,524,095 bytes / 425 entries with `bundletool validate` passing |
+| Toolchain on disk | Toolchain dir 42,190,922 bytes (apk) / 42,190,676 bytes (full) including install metadata; toolchain + copied SDK payload ≈ 101.7 MB (`apk`) / ≈ 150.4 MB (`full`) before DEX cache |
+| `npm test` | 198 tests, 196 passed, 2 skipped (Chromium and gated real-build integration), 0 failed |
+
+Gaps and honest limits:
+
+- The Success Criteria "toolchain on disk" targets (APK variant ≤ 80 MB, full ≤ 130 MB) are met
+  by the unpacked OSS toolchain alone (~42.2 MB) but **not** when the externally supplied SDK
+  payload copied into the user cache is counted (~101.7 MB apk / ~150.4 MB full), driven by
+  `android.jar` (27.8 MB) and `d8.jar` (21.2 MB). This remains a Phase 4 decision input; no
+  claim is made that the 80/130 MB combined target was reached.
+- mac (`darwin-x64`/`darwin-arm64`) and Windows (`win32-x64`) packaging/install/build smoke
+  was not executed; the release workflow packages those platforms from the same OSS source
+  but their host smoke is unverified here.
+- The online download/default-`apk` path was not exercised end-to-end because
+  `scripts/toolchain-release.json` has no published URLs yet; local `--from` and unit tests
+  cover variant selection and checksum/gate behavior.
+- No real third-party `.aix` fixture exists in the repository; the extension-containing build
+  used a compiled synthetic extension (real class, extension metadata, DEX-verified), not an
+  upstream-published extension. Residual unused JARs (`bcprov`/`bcpkix`, `dd-plist`,
+  `javassist`, `builder-model`, `CommonConstants`, `CommonVersion`) were kept rather than
+  risking untested iOS/crypto/component paths.
+- Temporary verification directories were under `/tmp` and were removed after recording these
+  results.
+
 ## Phase 4 — Conditional Minimal Packager (decision gate only)
 
 This phase is not authorized for implementation by this plan. It starts only if Phases 1–3
 miss the APK footprint or cold-build targets, and only after a design review approves the
 smaller boundary.
+
+Status: retired — no-go (decision gate closed 2026-12-26). No Phase 4 code, spike, or
+implementation was performed.
 
 - First option: keep the upstream compiler classes and trim only the repackaging/resource
   surface further (extends Phase 3). This is lower risk than a fork.
@@ -429,6 +702,81 @@ smaller boundary.
   extension projects. Any unexplained difference blocks adoption.
 - Timebox a spike and record go/no-go; do not replace the upstream backend until parity and
   install/launch smoke tests pass and the size/time gain justifies maintaining a compiler fork.
+
+### Phase 4 Decision (2026-12-26)
+
+Decision: **no-go** for the custom minimal packager, and **no-go** for further Phase 3-style
+compiler/resource trimming as a reason to fork. Phase 4 is retired with the revisit triggers
+below. The upstream `Main`/`ProjectBuilder` remains the canonical backend for both variants.
+
+Evidence:
+
+- **Dropping the upstream JAR does not remove the payload.** Stripping `files/android.jar` and
+  `tools/**` from the pinned 110,727,872-byte `BuildServer.jar` removes 108,204,211 unpacked
+  bytes and leaves a 30,428,662-byte repackaged JAR with 252 entries. Only ~572,363 bytes of
+  `com/**` class code is buildserver-wrapper code; ~43,859,868 bytes unpacked is `files/**`
+  Kawa/runtime/component/JAR resources (including 18,333,584 bytes of Android-target WebRTC
+  `.so` files, kawa, guava, AndroidRuntime, and component libraries). A parity-preserving
+  packager still needs those inputs. Replacing `Main` removes at most the wrapper classes,
+  not the 30.4 MB JAR.
+- **Residual OSS trimming is below its stop threshold.** The 20 included `run/lib` JARs total
+  122,093,344 bytes on disk, of which `BuildServer.jar` is 110,727,872; the other 19 JARs
+  total 11,365,472. The only residual trim candidates left by Task 3.2 (`bcprov`, `bcpkix`,
+  `javassist`, `dd-plist`, `builder-model`, `CommonConstants`, `CommonVersion`) total
+  4,075,292 bytes — below the task's 5 MB stop threshold and not proven safe on untested
+  iOS/crypto/component paths. Removing component/runtime resources instead would silently
+  drop supported components and break parity.
+- **The combined on-disk target is missed because of the external Android SDK payload, not
+  the upstream compiler.** The `apk` payload is 59,532,160 bytes: `android.jar` 27,768,026 +
+  `d8.jar` 21,189,014 = 48,957,040 before any host tool or signing JAR; `aapt2`/`aapt`/
+  `zipalign`/`libc++` (9,199,984) + `apksigner.jar` (1,074,241) +
+  `org.apache.http.legacy.jar` (300,895) bring it to 59,532,160. Any implementation still
+  needs `android.jar` to compile, `d8` to dex, and `aapt2`/`zipalign`/`apksigner` to package
+  and sign, plus Kawa/runtime/component inputs. Even after dropping the optional legacy
+  `aapt` and http-legacy runtime, the external part is still ~57.7 MB, leaving ~22 MB of the
+  ≤80 MB budget for the entire OSS toolchain (currently 42.2 MB). For `full`,
+  `bundletool.jar` alone adds 26,723,056 bytes; the external payload is 108,204,211 bytes and
+  cannot fit the ≤130 MB combined target with the required OSS payload. Replacing `Main`
+  cannot reach either combined target unless the external SDK itself is reduced/excluded
+  from the count or component/runtime coverage is dropped.
+- **Timing already meets the warm-rebuild goal and the wrapper is not the dominant cost.**
+  Phase 3 measured warm rebuilds at ~20.5 s for the sample APK and ~19.9 s for AAB versus
+  88–111 s cold (5–5.5x faster, well over the ≥25% target). Kawa, d8, and aapt2 remain the
+  dominant steps and are external to the wrapper. No timeboxed spike was run because the size
+  arithmetic shows no material gain, no design review approved a smaller boundary, and no
+  evidence supports a time gain that would justify a second compiler owner.
+- **Parity and maintenance cost is high.** The Phase 0 verifier compares artifact bytes/entries
+  and runs `apksigner`/`zipalign`/`aapt2` badging/`bundletool`; it does not yet compare full
+  DEX class sets, resource tables, permissions/components, or entry-layout equivalence across
+  sample, multi-screen, asset-heavy, and real-extension fixtures. Building that comparator
+  and maintaining a fork across upstream/SDK changes would be substantial ongoing cost for
+  the near-zero wrapper savings above. License constraints are unchanged (upstream classes
+  are Apache-2.0; SDK binaries remain external), but a fork would add a new parity and
+  license review surface with no footprint benefit.
+- **Lower-risk Phase 3 extension is also no-go here.** Further `run/lib` trim saves <5 MB and
+  risks untested paths; trimming the resource surface breaks component coverage/parity. A
+  separate footprint follow-up is noted, not authorized by this decision: `prepareSdkPayload`
+  currently copies the SDK payload into the ai2cli cache even when an existing local SDK is
+  used; referencing or hardlinking those files in place could avoid up to 59.5 MB (`apk`) /
+  108.2 MB (`full`) of duplicate ai2cli-owned bytes without touching the compiler. It does
+  not reduce the required SDK footprint and needs its own validation/tests, so defer it
+  unless the ≤80/≤130 MB combined target remains a hard release gate.
+
+Revisit triggers (any one requires a new decision and design review; this plan does not
+authorize implementation):
+
+1. A measured candidate packager passes full parity for sample, multi-screen, asset-heavy,
+   and extension projects (DEX class set, resource table, badging, permissions/components,
+   ZIP layout, signing, and install/launch smoke) and shows a material footprint or
+   cold-build gain that justifies a second compiler owner.
+2. The external SDK payload can be materially reduced (for example, an approved smaller
+   compile-only `android.jar`/d8 distribution) or is no longer counted toward the toolchain
+   footprint, changing the arithmetic above.
+3. Upstream `Main`/BuildServer becomes unavailable, unmaintained, or incompatible with the
+   supported JDK/SDK, making replacement a maintenance necessity rather than an optimization.
+4. A supported component-payload split (all components still available offline, with parity)
+   is approved as a product change, enabling per-project resource selection without silently
+   dropping components.
 
 ## Verification
 

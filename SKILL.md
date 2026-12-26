@@ -72,10 +72,29 @@ unfamiliar syntax, merge rules, or error details.
    ```sh
    node bin/ai2cli.js export <project-dir> --out app.aia
    node bin/ai2cli.js import app.aia --out <new-project-dir>
+   node bin/ai2cli.js toolchain install --sdk <android-sdk-or-payload>  # once
    node bin/ai2cli.js build <project-dir | .aia> --apk --out app.apk
    ```
 
    Builds are release-only; routine iteration stops at preview/validation/lint.
+   `toolchain install` downloads/verifies the pinned OSS buildserver and attaches an
+   external Android SDK payload (never redistributed by ai2cli); builds stay offline
+   after install (`--from <archive>` works when no published release entry exists yet).
+   The default install variant is `apk` (APK-only SDK payload) when an `apk` archive is
+   published for the host; supported `apk` hosts are linux-x64, darwin-x64, darwin-arm64,
+   and win32-x64, and unsupported hosts stay on `full`. `--aab` needs the `full` variant
+   (`ai2cli toolchain install --aab` or `--variant full`); an `apk`-only install rejects
+   `--aab` before Java starts with that install command. Measured footprint on linux-x64:
+   unpacked OSS toolchain ~42.2 MB (62 files, 20 `run/lib` jars) plus the external SDK
+   payload (~59.5 MB `apk` / ~108.2 MB `full`), before the DEX cache.
+   If no `--sdk`/`ANDROID_HOME` is available, an interactive install shows the Android SDK
+   License notice and asks `Accept Android SDK License? [y/N]` (default No); only `y` runs
+   `sdkmanager`. Use `--accept-android-sdk-license` for non-interactive/CI installs.
+   With no JDK/toolchain available, fall back to `ai2cli export` plus a hosted/CI build.
+   Warm rebuilds use a toolchain-scoped DEX cache at
+   `<user-cache>/dex/<toolchain-fingerprint>` (created lazily; safe to delete). Pass a fresh
+   `--dex-cache <dir>` or `AI2CLI_DEX_CACHE` to force a cold build; explicit overrides are used
+   exactly and are not toolchain-scoped.
 
 ## Hard rules
 
