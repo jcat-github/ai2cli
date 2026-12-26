@@ -18,5 +18,7 @@ tmp/
 *.aab
 *.aia
 *.tgz
+examples/ran-meng-hao/
+examples/simple-clicker/
 .DS_Store
 Thumbs.db
