@@ -466,7 +466,20 @@ monitored: the bridge follows the screen stack, switches the active screen, and 
 screen's YAIL so multi-screen navigation runs without restarting the bridge. Companion
 `/_getversion` and `/_extensions` responses are reported in the bridge state/logs as well.
 
-See [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) for protocol details.
+For an opt-in, offline verification harness and the USB direct / LAN Legacy smoke
+checklists (including expected logs and `companion.pollHealthy` / `companion.connected`
+state), run:
+
+```sh
+node scripts/verify-preview-companion.js
+```
+
+The harness defaults to a protocol-faithful mock Companion (HMAC/seq checks, blocking
+`/_values`, bounded session pool) and has an explicit `--real` / `--companion-url` mode for
+a device you configured. It is not part of default tests/CI.
+
+See [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) for protocol details and
+[the smoke checklists](docs/COMPANION_PROTOCOL.md#7-smoke-checklists-and-opt-in-harness).
 
 ## Import and export `.aia`
 

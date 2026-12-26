@@ -116,7 +116,7 @@ Parameters:
 
 | Param | Meaning |
 | --- | --- |
-| `seq` | Integer sequence number, starts at 1 and increments per accepted push. Phone tolerates `seq` equal to its counter or the counter + 1, then stores `seq = iseq + 1`. |
+| `seq` | Integer sequence number, starts at 1 and increments per accepted push. The phone accepts an incoming `seq` when its current counter equals `seq` or `seq + 1` (the upstream "Seq Fixup" off-by-one window), then stores `seq = iseq + 1`. |
 | `blockid` | `-1` for non-block/form-level code, `-2` for chunk-load errors (WebRTC chunker only), or a quoted Blockly block id such as `"abc123"`. Sent literally, including quotes, for real block ids. |
 | `code` | YAIL/Scheme source for this push (see §3). |
 | `mac` | Hex HMAC-SHA1 over the ASCII concatenation `code + seq + blockid` using the session HMAC key (`"emulator"` in USB direct mode, otherwise the raw session code). Empty/invalid => `{ "status": "BAD", "message": "Security Error: Invalid MAC" }`; missing key => `"Security Error: No HMAC Key"`; out-of-window seq => `"Security Error: Invalid Seq"`. |
@@ -338,3 +338,203 @@ Returned arrays contain objects of these shapes (all wrapped in `{status:"OK", v
 
 The bridge parses `values` from each `/_newblocks` response and from `/_values` polls, prints
 `log`/`error` entries, and reports `BAD` return values (including `blockid=-1` form errors).
+
+## 7. Smoke checklists and opt-in harness
+
+The automated tests use the local mock Companion; real-Companion and USB direct checks stay
+manual/opt-in. No Companion APK, device image, or other device artifact belongs in this
+repository or in CI.
+
+### 7.1 Opt-in harness
+
+`scripts/verify-preview-companion.js` drives a real `createPreviewBridge` through
+`connect -> button event -> screen switch -> subsequent event -> reconnect`, using a temporary
+copy of the project (the default is `examples/sample-project` plus `Screen2` and Button1
+open/close navigation blocks). It prints a JSON report and exits non-zero on any failed check.
+
+```sh
+# Offline mock mode (default; no device or external network)
+node scripts/verify-preview-companion.js
+
+# Offline mock modelling the LAN Legacy sequence behavior
+node scripts/verify-preview-companion.js --legacy
+
+# Real Companion/device at 127.0.0.1:8001 (after adb forward + rundirect launch)
+node scripts/verify-preview-companion.js --real
+
+# Real Companion/device at any reachable URL
+node scripts/verify-preview-companion.js --companion-url http://127.0.0.1:8001
+
+# Real LAN Legacy Companion (the HMAC key is the Companion session code)
+node scripts/verify-preview-companion.js --companion-url http://<phone-ip>:8001 \
+  --legacy --hmac-key abcdef
+```
+
+Mock mode starts a protocol-faithful Companion on loopback with:
+
+- HMAC-SHA1 verification of `/_newblocks` (`code + seq + blockid`) using the session HMAC key.
+- The upstream sequence window (`seq` accepted when the phone counter equals `seq` or
+  `seq + 1`), then the phone counter becomes `seq + 1`.
+- `/_getversion` resetting the phone sequence to `1` in secure (USB direct) mode, and not
+  resetting it in `--legacy` mode.
+- A blocking `/_values` long-poll (default `--hold-ms 10000`, like
+  `RetValManager.fetch(true)`), with concurrent-poll accounting and a cap (`--max-values`).
+- A bounded request/session pool (default `--max-sessions 10`, matching the pinned
+  `NanoHTTPD` `ThreadPoolExecutor(2, 10, ...)` maximum) plus a cap on concurrent `/_values`
+  requests, so leaked/abandoned long-polls are visible as `maxActiveValues > 1`,
+  `valuesAborted > 0` before shutdown, `valuesRejected > 0`, or `rejectedSessions > 0` and
+  make the harness fail.
+
+The report records `mock.maxActiveValues`, `mock.valuesAborted`, `mock.valuesRejected`,
+`mock.maxActiveSessions`, `mock.rejectedSessions`, and any MAC/seq/protocol errors. In mock
+mode the harness expects exactly one `Security Error: Invalid Seq` recovery on reconnect in
+secure mode (after `/_getversion` resets the phone sequence), and none in `--legacy` mode.
+
+Real-device mode is explicit: it never runs in `npm test`/CI and cannot synthesize button or
+navigation events. It verifies connection, initial push, `/_values` poll health, and reconnect
+(`/_getversion` plus re-push), and prints `[verify-preview]` prompts for the operator:
+tap **Press Me** on Screen1 (opens Screen2), tap it on Screen2 (closes the screen), observe the
+automatic reconnect, then tap again to prove runtime events still flow. The sample project is
+pushed to the device from a temp copy; nothing is committed.
+
+Useful flags: `--hold-ms`, `--max-sessions`, `--max-values`, `--project`, `--hmac-key`,
+`--legacy`, `--step-timeout-ms`, `--manual-timeout-ms`, `--verbose`, `--help`.
+
+The optional test file `test/preview-companion-harness.test.js` runs the offline mock flow only
+when `AI2CLI_PREVIEW_COMPANION_INTEGRATION=1`; default `npm test` skips it and remains hermetic
+and offline.
+
+### 7.2 USB direct smoke checklist
+
+Prepare once (or let `ai2cli preview <project> --usb` do it):
+
+```sh
+adb reverse tcp:8000 tcp:8000
+adb forward tcp:8001 tcp:8001
+adb shell am start -a android.intent.action.VIEW \
+  -n edu.mit.appinventor.aicompanion3/.Screen1 --ez rundirect true
+curl -s http://127.0.0.1:8001/_getversion
+```
+
+`/_getversion` must return JSON with `"fqcn":true`. In secure (USB direct) mode this call
+resets the phone sequence to `1` and clears the current form, so make it the start of a
+session and do not call it again mid-session. `ai2cli` logs are prefixed with `[preview] `.
+
+1. Start `ai2cli preview <project> --usb` (or configure the adb mappings above and run
+   `ai2cli preview <project> --companion-url http://127.0.0.1:8001`). Expected lines:
+   - `Preview bridge listening on http://127.0.0.1:8000`
+   - `[preview] connected to Companion v2.81 at http://127.0.0.1:8001 (edu.mit.appinventor.aicompanion3)`
+   - `[preview] revision 1 [Screen1]: <N> bytes YAIL, <M> asset(s)`
+   - `[preview] pushed revision 1 to Companion (<chars> chars, <M> asset(s))`
+   - `Companion target: http://127.0.0.1:8001 (connected)`
+
+   A Companion that is still starting may first log
+   `[preview] Companion not reachable at http://127.0.0.1:8001 yet: ...` and then connect.
+
+2. Check the bridge state (illustrative sample; `<...>` placeholders vary by project):
+
+   ```sh
+   curl -s 'http://127.0.0.1:8000/preview/state?compact=1'
+   ```
+
+   ```json
+   {
+     "screen": "Screen1",
+     "revision": 1,
+     "companion": {
+       "connected": true,
+       "lastError": null,
+       "pollHealthy": true,
+       "lastPollAt": "<ISO timestamp>",
+       "lastPollError": null,
+       "lastEventAt": null
+     },
+     "lastPush": {
+       "at": "<ISO timestamp>",
+       "ok": true,
+       "revision": 1,
+       "assetsPushed": "<M>",
+       "codeBytes": "<N>",
+       "version": "2.81"
+     },
+     "generationError": null
+   }
+   ```
+
+   `pollHealthy` starts as `null` and becomes `true` after the first `/_values` cycle;
+   `lastEventAt` stays `null` until a Companion event is received. `connected` tracks push/session
+   reachability, while `pollHealthy`/`lastPollError` track the long-poll independently.
+
+3. On the device, tap a button whose blocks open another screen. Expected:
+   - `[preview] [companion] pushScreen Screen2`
+   - `[preview] switching screen to Screen2`
+   - `[preview] revision 2 [Screen2]: <N> bytes YAIL, <M> asset(s)`
+   - `[preview] pushed revision 2 to Companion (<chars> chars, <M> asset(s))`
+
+   State should show `"screen":"Screen2"`, `"revision":2`, and a refreshed `lastEventAt`.
+
+4. Close/back out of that screen. Expected:
+   - `[preview] [companion] popScreen`
+   - `[preview] switching screen to Screen1`
+   - `[preview] revision 3 [Screen1]: ...`
+   - `[preview] pushed revision 3 to Companion (...)`
+
+   State returns to `"screen":"Screen1"`, `"revision":3`.
+
+5. Reconnect/sequence check. The simplest reliable check is
+   `node scripts/verify-preview-companion.js --real`, which reconnects in the same bridge
+   process and asserts the result. Alternatively restart the Companion app and trigger a
+   rebuild (edit a watched file or switch screens) so the next push runs the recovery path.
+   In secure mode the phone resets its sequence at `/_getversion`, so the first push can be
+   rejected; expected:
+   - `[preview] connected to Companion v2.81 at http://127.0.0.1:8001 (...)`
+   - `[preview] recovered Companion session after: Security Error: Invalid Seq (seq reset; macro preamble resent)`
+   - `[preview] pushed revision <N> to Companion (...)`
+
+   `GET /preview/state` should show `companion.connected:true`, `lastPush.ok:true`, and
+   `companion.lastRecoveryReason` set to `Security Error: Invalid Seq` for that recovery.
+
+6. If the Companion becomes unreachable, the bridge records `companion.pollHealthy:false` and a
+   `companion.lastPollError`; when a push fails it logs `[preview] push failed: ...` and sets
+   `companion.connected:false` with `companion.lastError`. After recovery both return to
+   `true`/`null` and polling resumes. Stopping the bridge aborts an in-flight `/_values` poll
+   promptly (no 15-second shutdown wait).
+
+### 7.3 LAN Legacy smoke checklist
+
+1. Start `ai2cli preview <project> --lan` (optionally `--code <six-letters>`). Expected banner:
+   - `Preview bridge listening on http://127.0.0.1:8000`
+   - `  LAN URL: http://<host-ip>:8000`
+   - `  Companion rendezvous: <host-ip>:8000 (enable "Use Legacy Connection")`
+   - `  Session code: abcdef`
+   - `  Companion: enter code abcdef or scan QR payload <host-ip>:8000;abcdef`
+
+2. In the Companion, set the rendezvous server to `<host-ip>:8000`, check **Use Legacy
+   Connection**, and enter the code (or scan the QR payload). The launcher posts
+   `key=SHA1(code)`, `ipaddr`, `port`, `webrtc=false`, `version`, and related fields to
+   `/rendezvous/`. Expected bridge lines once the registration targets the matching key:
+   - `[preview] connected to Companion v2.81 at http://<phone-ip>:8001 (edu.mit.appinventor.aicompanion3)`
+   - `[preview] revision 1 [Screen1]: <N> bytes YAIL, <M> asset(s)`
+   - `[preview] pushed revision 1 to Companion (<chars> chars, <M> asset(s))`
+
+   `GET /preview/state` shows `companionRegistration` with the posted key/ipaddr/version and
+   `companion.connected:true`, `pollHealthy:true`, `lastError:null`.
+
+3. Tap/navigate as in the USB checklist; expect the same `[companion] pushScreen`/`popScreen`
+   lines, screen-switch log, revision increments, and pushes.
+
+4. Legacy `_getversion` does **not** reset the phone sequence. A normal bridge reconnect keeps
+   the session sequence and pushes without a recovery warning. If the Companion process loses
+   its sequence, the bridge still recovers once and logs
+   `recovered Companion session after: Security Error: Invalid Seq (seq reset; macro preamble resent)`.
+
+5. If **Use Legacy Connection** is unchecked, the registration carries `webrtc=true`; the
+   bridge tears down the legacy target and logs
+   `WebRTC selected; the local bridge needs "Use Legacy Connection" in the Companion`.
+   State shows `companion.connected:false` and the same text in `companion.lastError`; pushes
+   pause. Re-checking Legacy and re-entering the code restores the connection.
+
+To drive the Companion HTTPD directly without the rendezvous step, use
+`node scripts/verify-preview-companion.js --companion-url http://<phone-ip>:8001 --legacy --hmac-key abcdef`.
+That still requires **Use Legacy Connection** on the Companion and exercises push/poll/reconnect
+sequence behavior.
