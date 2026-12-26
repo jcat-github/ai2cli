@@ -1,7 +1,7 @@
 # Preview/Bridge Gaps — Gap Register And Follow-Up Phases
 
 Date: 2026-12-23
-Status: Documented follow-up workstream; Phase PB-1 (PB-1, PB-6) and Phase PB-2 (PB-2, PB-3) implemented 2026-12-26
+Status: Complete — Phase PB-1 (PB-1, PB-6), Phase PB-2 (PB-2, PB-3), and Phase PB-3 (PB-4, PB-5) implemented 2026-12-26. One operator-only item remains: a live USB direct smoke run on a real Companion/device (no device was available in this environment).
 
 ## Goal
 
@@ -243,6 +243,47 @@ Files: `src/preview-companion.js`, `test/preview.test.js`, `docs/COMPANION_PROTO
 
 Files: `test/preview.test.js`, optional integration script under `scripts/`, `README.md`,
 `docs/COMPANION_PROTOCOL.md`.
+
+### Phase PB-3 Results
+
+Implemented 2026-12-26 on branch `main` (commits `ad4798b`, `d76fccd`).
+
+- **PB-4** — Added the regression test
+  `preview bridge deduplicates duplicate pushScreen events without corrupting screen history`
+  in `test/preview.test.js`. It delivers duplicate/current-screen `pushScreen` entries before
+  and after a genuine switch, asserts exact revision/post counts, verifies the switch happens
+  once, and drives two `popScreen` calls back through the real history. No production code
+  change was needed; optional verbose dedup diagnostics were not added.
+- **PB-5** — Added `scripts/verify-preview-companion.js`, an opt-in harness whose default
+  offline mode starts a protocol-faithful mock Companion (HMAC-SHA1/seq window, secure vs
+  legacy `/_getversion`, blocking `/_values` default 10s, bounded session pool/concurrent
+  polls) and drives the real preview bridge through
+  connect -> button event -> screen switch -> subsequent event -> reconnect. Explicit real
+  mode (`--real` / `--companion-url`, with `--legacy`/`--hmac-key` for LAN Legacy) verifies
+  connection/push/poll health and prints manual event prompts. Added
+  `test/preview-companion-harness.test.js` (env-gated by
+  `AI2CLI_PREVIEW_COMPANION_INTEGRATION=1`; skipped by default), preferring safe temp-project
+  preparation (rejects escaping `project.properties` paths and any symlink in the copied
+  project before writes). Added USB direct and LAN Legacy smoke checklists with expected
+  logs/state to `docs/COMPANION_PROTOCOL.md` §7 and linked them from `README.md`.
+
+Verification (2026-12-26, Node v26.13.1, linux-x64):
+
+| Check | Result |
+| --- | --- |
+| `node --test test/preview.test.js` | 17 tests, 17 pass, 0 fail |
+| `node scripts/verify-preview-companion.js` | exit 0, mock mode, 41/41 checks; post seqs `[1,2,3,1,2]`, one expected Invalid Seq recovery, `maxActiveValues` 1, `valuesAborted` 1, `rejectedSessions` 0 |
+| `node scripts/verify-preview-companion.js --legacy` | exit 0, 41/41 checks; post seqs `[1,2,3,4,5]`, 0 seq errors |
+| `AI2CLI_PREVIEW_COMPANION_INTEGRATION=1 node --test test/preview-companion-harness.test.js` | 6 tests, 6 pass, 0 fail |
+| `npm test` | 205 tests, 197 pass, 0 fail, 8 skipped (Chromium, gated real-build, gated harness) |
+| Real-mode failure path (`--companion-url http://127.0.0.1:1 --step-timeout-ms 500`) | exit 1, structured JSON error report, clean cleanup, no hang |
+| `git diff --check` | clean |
+
+Remaining gap (environment, not a demonstrated code defect): the plan's "Manual USB direct
+smoke check passes on an available device" was not executed because no Companion/device was
+available here. Real-mode success-path and the documented checklist need one live USB run;
+real mode also assumes the default sample project's `Button1` handler shape for its manual
+navigation prompts.
 
 ## Compatibility And Risks
 
