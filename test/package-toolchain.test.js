@@ -251,6 +251,7 @@ test('render-toolchain-release-notes includes version, built commit, and upstrea
   assert.match(notes, /Upstream source:.*mit-cml\/appinventor-sources@7109052d8fd0/);
   assert.match(notes, /Upstream commit:.*7109052d8fd0dac78c54d3bf711e00d787ea04ce/);
   assert.match(notes, /Variant|variant `apk`/);
+  assert.doesNotMatch(notes, /^# /);
 });
 
 test('stripBuildServerJar removes SDK resources and preserves runtime files', () => {

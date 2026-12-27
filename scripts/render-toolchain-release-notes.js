@@ -68,7 +68,6 @@ function readManifest(archivePath) {
 
 function renderToolchainReleaseNotes(options = {}) {
   const distDir = path.resolve(options.distDir || DEFAULT_DIST_DIR);
-  const tag = String(options.tag || '').trim();
   const repo = String(options.repo || '').trim();
   const sha = String(options.sha || '').trim();
   const packageJson = JSON.parse(
@@ -108,8 +107,6 @@ function renderToolchainReleaseNotes(options = {}) {
   }
 
   const lines = [];
-  lines.push(`# ai2cli toolchain ${tag || upstreamCommit.slice(0, 12)}`);
-  lines.push('');
   lines.push(`- **ai2cli version:** ${packageJson.version}`);
   if (repo && sha) {
     lines.push(
