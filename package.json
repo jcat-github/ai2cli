@@ -1,14 +1,33 @@
 {
-  "name": "ai2cli",
+  "name": "@jcat-github/ai2cli",
   "version": "0.1.0",
   "description": "Headless local-file App Inventor CLI (scaffolding, inspection, diagnostics, YAIL generation, preview, release build)",
-  "private": true,
   "license": "Apache-2.0",
+  "author": "jcat-github (https://github.com/jcat-github)",
+  "keywords": [
+    "app-inventor",
+    "mit-app-inventor",
+    "ai2",
+    "cli",
+    "yail",
+    "android",
+    "dsl",
+    "scaffolding",
+    "preview"
+  ],
+  "repository": "github:jcat-github/ai2cli",
+  "bugs": {
+    "url": "https://github.com/jcat-github/ai2cli/issues"
+  },
+  "homepage": "https://github.com/jcat-github/ai2cli#readme",
   "bin": {
     "ai2cli": "./bin/ai2cli.js"
   },
   "engines": {
     "node": ">=18"
+  },
+  "publishConfig": {
+    "access": "public"
   },
   "files": [
     "bin/",
@@ -16,6 +35,8 @@
     "vendor/",
     "scripts/",
     "docs/",
+    "!docs/aegis/",
+    "examples/sample-project/",
     "README.md",
     "SKILL.md",
     "LICENSE",

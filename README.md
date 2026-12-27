@@ -7,17 +7,20 @@ Inventor editor, Google login, or browser session required.
 
 Built for both humans and coding agents, `ai2cli` provides deterministic offline commands, exact
 component schemas (`describe`), semantic lint rules (`lint`), dry-run validation, and a reusable
-agent workflow in [`SKILL.md`](SKILL.md). Routine development stays local and fast; APK/AAB builds
+agent workflow in [`SKILL.md`](https://github.com/jcat-github/ai2cli/blob/main/SKILL.md). Routine development stays local and fast; APK/AAB builds
 are release-only and use a pinned upstream Java buildserver.
 
 For a compact command and `.ai2` syntax overview, see
-[`docs/DSL_CHEATSHEET.md`](docs/DSL_CHEATSHEET.md).
+[`docs/DSL_CHEATSHEET.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/DSL_CHEATSHEET.md).
 
-![Scientific Calculator demo running on Android](examples/scientific-calculator/screenshot.png)
+![Scientific Calculator demo running on Android](https://raw.githubusercontent.com/jcat-github/ai2cli/main/examples/scientific-calculator/screenshot.png)
 
-Working examples live in [`examples/`](examples/): a full 1,970-block Scientific Calculator in
-[`examples/scientific-calculator/`](examples/scientific-calculator/) and a minimal Clock project in
-[`examples/sample-project/`](examples/sample-project/).
+Working examples live in the GitHub repository's [`examples/`](https://github.com/jcat-github/ai2cli/tree/main/examples) directory:
+a full 1,970-block Scientific Calculator in
+[`examples/scientific-calculator/`](https://github.com/jcat-github/ai2cli/tree/main/examples/scientific-calculator)
+and a minimal Clock project in
+[`examples/sample-project/`](https://github.com/jcat-github/ai2cli/tree/main/examples/sample-project) (the sample project is
+also bundled with the npm package).
 
 Use it to:
 
@@ -134,7 +137,7 @@ ai2cli build . --aab --out /tmp/MyApp.aab
 
 Edit `src/<package-path>/Screen1.scm` (components/properties) and `Screen1.bky` (blocks) using the
 schemas from `ai2cli describe <Component>` and
-[`docs/AUTHORING_GUIDE.md`](docs/AUTHORING_GUIDE.md). `validate` checks every screen, `.bky`
+[`docs/AUTHORING_GUIDE.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/AUTHORING_GUIDE.md). `validate` checks every screen, `.bky`
 binding, and referenced asset, performs a dry-run YAIL generation, and prints semantic `lint`
 warnings. `lint` checks common logic, layout, and dead-code pitfalls without generating YAIL or
 touching a device. `preview` watches the project and live-reloads a connected Companion without
@@ -205,6 +208,7 @@ theme=Classic
 | `ai2cli preview <project-dir \| .scm \| .ai2> [options]` | Live preview through Companion over USB or LAN |
 | `ai2cli export <project-dir> [--out <file.aia>] [--no-yail]` | Package a deterministic `.aia` |
 | `ai2cli import <file.aia> --out <project-dir>` | Safely unpack and validate an `.aia` |
+| `ai2cli toolchain install [--variant apk \| full] [--sdk <dir>] [--from <archive.zip>] [--dir <cache>]` | Install the pinned OSS buildserver toolchain and attach an external Android SDK payload (`--aab` selects the full variant) |
 | `ai2cli build <project-dir \| .aia> [--apk \| --aab]` | Release-only build via the upstream buildserver |
 | `ai2cli doctor [options]` | Read-only environment readiness check |
 | `ai2cli help <command>`, `ai2cli <command> --help` | Per-command help |
@@ -334,7 +338,7 @@ fully-qualified runtime type. `export`/`import` preserve `assets/external_comps/
 `preview` uploads `assets/external_comps/**` to the Companion before pushing the form and asks the
 Companion to load the extension packages via `/_extensions` before the first `/_newblocks` push.
 
-See [`docs/AUTHORING_GUIDE.md`](docs/AUTHORING_GUIDE.md) for the exact `.scm` wrapper,
+See [`docs/AUTHORING_GUIDE.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/AUTHORING_GUIDE.md) for the exact `.scm` wrapper,
 `YaVersion`/UUID/component rules, `.bky` XML and mutation schemas, property encoding, color
 formatting, and verified complete templates.
 
@@ -478,8 +482,8 @@ The harness defaults to a protocol-faithful mock Companion (HMAC/seq checks, blo
 `/_values`, bounded session pool) and has an explicit `--real` / `--companion-url` mode for
 a device you configured. It is not part of default tests/CI.
 
-See [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) for protocol details and
-[the smoke checklists](docs/COMPANION_PROTOCOL.md#7-smoke-checklists-and-opt-in-harness).
+See [`docs/COMPANION_PROTOCOL.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md) for protocol details and
+[the smoke checklists](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md#7-smoke-checklists-and-opt-in-harness).
 
 ## Import and export `.aia`
 
@@ -519,6 +523,14 @@ entry for your platform yet, the command fails with an actionable message; insta
 `--from` using a release archive or one built by a maintainer with
 `scripts/package-toolchain.js`. The default variant is `apk` (APK-only) when an `apk` archive
 is published for your platform; `--aab` or `--variant full` installs the full APK+AAB variant.
+
+The `Toolchain release` GitHub Actions workflow (`.github/workflows/toolchain-release.yml`,
+`workflow_dispatch`) packages and verifies the OSS archives, uploads them to a GitHub Release
+under `release_tag` (default `toolchain-latest`), and commits the matching
+`archives.<variant>.<platform>` URLs and SHA-256 checksums to `scripts/toolchain-release.json`.
+Pull that metadata commit, then a plain `ai2cli toolchain install --sdk <dir>` downloads and
+installs the published archive automatically for your platform.
+
 Offline install from a pre-downloaded archive (the archive's own variant is used unless
 `--variant` is given):
 
@@ -683,19 +695,19 @@ Current limits:
 
 ## Documentation
 
-- [`docs/AUTHORING_GUIDE.md`](docs/AUTHORING_GUIDE.md) — `.scm`/`.bky` formats, mutation schemas,
+- [`docs/AUTHORING_GUIDE.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/AUTHORING_GUIDE.md) — `.scm`/`.bky` formats, mutation schemas,
   and verified templates for authors and AI agents.
-- [`docs/COMPANION_PROTOCOL.md`](docs/COMPANION_PROTOCOL.md) — pinned Companion/REPL protocol and
+- [`docs/COMPANION_PROTOCOL.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md) — pinned Companion/REPL protocol and
   bridge details.
-- [`SKILL.md`](SKILL.md) — reusable agent workflow for local-file App Inventor work.
-- [`THIRD_PARTY_NOTICES.md`](THIRD_PARTY_NOTICES.md) — upstream App Inventor and Android tool
+- [`SKILL.md`](https://github.com/jcat-github/ai2cli/blob/main/SKILL.md) — reusable agent workflow for local-file App Inventor work.
+- [`THIRD_PARTY_NOTICES.md`](https://github.com/jcat-github/ai2cli/blob/main/THIRD_PARTY_NOTICES.md) — upstream App Inventor and Android tool
   notices.
 
 ## License
 
-`ai2cli` is Apache-2.0 (see [`LICENSE`](LICENSE)). Vendored upstream App Inventor/Blockly sources
-are Apache-2.0 (see [`vendor/appinventor/LICENSE`](vendor/appinventor/LICENSE) and
-[`vendor/UPSTREAM.md`](vendor/UPSTREAM.md)). The MIT AI2 Companion APK, MIT branding, and the
+`ai2cli` is Apache-2.0 (see [`LICENSE`](https://github.com/jcat-github/ai2cli/blob/main/LICENSE)). Vendored upstream App Inventor/Blockly sources
+are Apache-2.0 (see [`vendor/appinventor/LICENSE`](https://github.com/jcat-github/ai2cli/blob/main/vendor/appinventor/LICENSE) and
+[`vendor/UPSTREAM.md`](https://github.com/jcat-github/ai2cli/blob/main/vendor/UPSTREAM.md)). The MIT AI2 Companion APK, MIT branding, and the
 non-public Test-in-Web runtime are not redistributed by this package.
 
 [![](https://img.shields.io/badge/powered_by-dsh-4D6BFE?style=flat-square&logo=deepseek&logoColor=white)](https://github.com/deepseek-ai/deepseek-harness)

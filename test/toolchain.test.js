@@ -3,6 +3,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('fs');
+const http = require('http');
 const os = require('os');
 const path = require('path');
 const crypto = require('crypto');
@@ -983,6 +984,90 @@ test('installToolchain refuses to download when release metadata has no entry', 
     /No published toolchain archive is configured/
   );
   assert.equal(fs.existsSync(path.join(cacheRoot, 'toolchain')), false);
+});
+
+test('installToolchain downloads and installs a published archive from metadata', async (t) => {
+  const fixture = makePackagedFixture(t, { variant: 'apk' });
+  const archive = fs.readFileSync(fixture.archivePath);
+  const server = http.createServer((req, res) => {
+    if (req.url === '/toolchain.zip') {
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': archive.length });
+      res.end(archive);
+      return;
+    }
+    if (req.url === '/tampered.zip') {
+      const tampered = Buffer.from('tampered');
+      res.writeHead(200, { 'Content-Type': 'application/zip', 'Content-Length': tampered.length });
+      res.end(tampered);
+      return;
+    }
+    res.writeHead(404);
+    res.end('not found');
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  t.after(() => new Promise((resolve) => server.close(resolve)));
+  const { port } = server.address();
+  const archiveUrl = `http://127.0.0.1:${port}/toolchain.zip`;
+  const metadataPath = path.join(fixture.root, 'online-release.json');
+  fs.writeFileSync(
+    metadataPath,
+    JSON.stringify({
+      schema: 1,
+      upstreamCommit: COMMIT,
+      archives: {
+        apk: {
+          [PLATFORM]: {
+            url: archiveUrl,
+            sha256: fixture.report.archiveSha256,
+            bytes: fixture.report.archiveBytes,
+          },
+        },
+        full: {},
+      },
+    })
+  );
+  const cacheRoot = path.join(fixture.root, 'online-cache');
+  const result = await installToolchain({
+    sdkPath: fixture.sdkOutDir,
+    cacheRoot,
+    releaseMetadataPath: metadataPath,
+    env: {},
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.variant, 'apk');
+  assert.equal(result.archive.source, archiveUrl);
+  assert.equal(result.archive.sha256, fixture.report.archiveSha256);
+  assert.ok(fs.existsSync(path.join(result.toolchainDir, 'manifest.json')));
+
+  const badMetadataPath = path.join(fixture.root, 'bad-online-release.json');
+  fs.writeFileSync(
+    badMetadataPath,
+    JSON.stringify({
+      schema: 1,
+      upstreamCommit: COMMIT,
+      archives: {
+        apk: {
+          [PLATFORM]: {
+            url: `http://127.0.0.1:${port}/tampered.zip`,
+            sha256: fixture.report.archiveSha256,
+            bytes: fixture.report.archiveBytes,
+          },
+        },
+        full: {},
+      },
+    })
+  );
+  const badCacheRoot = path.join(fixture.root, 'bad-online-cache');
+  await assert.rejects(
+    installToolchain({
+      sdkPath: fixture.sdkOutDir,
+      cacheRoot: badCacheRoot,
+      releaseMetadataPath: badMetadataPath,
+      env: {},
+    }),
+    /SHA-256 mismatch/
+  );
+  assert.equal(fs.existsSync(path.join(badCacheRoot, 'toolchain')), false);
 });
 
 test('SDK payload can be installed from an Android SDK root or a payload zip', async (t) => {

@@ -14,6 +14,7 @@ const {
   stripBuildServerJar,
   readJarLicenseEntries,
 } = require('../scripts/package-toolchain');
+const { recordToolchainRelease } = require('../scripts/record-toolchain-release');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const LICENSE_ROOT = path.join(REPO_ROOT, 'scripts', 'toolchain-licenses');
@@ -145,6 +146,76 @@ test('package-toolchain parseArgs validates options', () => {
   assert.equal(parseArgs(['--variant', 'full']).variant, 'full');
   assert.throws(() => parseArgs(['--variant', 'nope']), /Unsupported variant/);
   assert.throws(() => parseArgs(['--out']), /requires a value/);
+});
+
+test('record-toolchain-release records release URLs, sizes, and checksums', (t) => {
+  const root = makeTemp('ai2cli-record-test-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const distDir = path.join(root, 'dist');
+  fs.mkdirSync(distDir, { recursive: true });
+  const metadataPath = path.join(root, 'toolchain-release.json');
+  fs.writeFileSync(
+    metadataPath,
+    JSON.stringify({
+      schema: 1,
+      upstreamCommit: '0'.repeat(40),
+      archives: { apk: {}, full: {} },
+    })
+  );
+  const upstreamCommit = '7109052d8fd0dac78c54d3bf711e00d787ea04ce';
+  const archiveName = 'ai2cli-toolchain-apk-linux-x64.zip';
+  const archive = createZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        schema: 2,
+        variant: 'apk',
+        platform: 'linux-x64',
+        upstreamCommit,
+      }),
+    },
+  ]);
+  fs.writeFileSync(path.join(distDir, archiveName), archive);
+  const shaFile = path.join(distDir, `${archiveName}.sha256`);
+  fs.writeFileSync(shaFile, `${sha256(archive)}  ${archiveName}\n`);
+
+  const result = recordToolchainRelease({
+    distDir,
+    metadataPath,
+    tag: 'toolchain-test',
+    repo: 'owner/repo',
+  });
+  assert.equal(result.changed, true);
+  const metadata = JSON.parse(fs.readFileSync(metadataPath, 'utf8'));
+  assert.equal(metadata.upstreamCommit, upstreamCommit);
+  assert.deepEqual(metadata.archives.apk['linux-x64'], {
+    url: `https://github.com/owner/repo/releases/download/toolchain-test/${archiveName}`,
+    sha256: sha256(archive),
+    bytes: archive.length,
+  });
+
+  // A stale .sha256 file must fail rather than record a mismatched checksum.
+  fs.writeFileSync(shaFile, `${'0'.repeat(64)}  ${archiveName}\n`);
+  assert.throws(
+    () =>
+      recordToolchainRelease({
+        distDir,
+        metadataPath,
+        tag: 'toolchain-test',
+        repo: 'owner/repo',
+      }),
+    /does not match/
+  );
+  assert.throws(
+    () =>
+      recordToolchainRelease({
+        distDir,
+        metadataPath,
+        tag: 'bad tag',
+        repo: 'owner/repo',
+      }),
+    /Invalid release tag/
+  );
 });
 
 test('stripBuildServerJar removes SDK resources and preserves runtime files', () => {

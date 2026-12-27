@@ -25,9 +25,13 @@ on:
         description: Comma-separated variants to package (apk, full, or apk,full)
         required: true
         default: apk,full
+      release_tag:
+        description: GitHub Release tag to create/update with the archives
+        required: true
+        default: toolchain-latest
 
 permissions:
-  contents: read
+  contents: write
 
 env:
   SUPPORTED_HOST_PLATFORMS: linux-x64,darwin-x64,darwin-arm64,win32-x64
@@ -54,9 +58,11 @@ jobs:
         run: bash scripts/provision-buildserver.sh
 
       - name: Package OSS-only toolchain archives for every supported host variant
+        env:
+          VARIANTS_INPUT: ${{ inputs.variants }}
         run: |
           set -euo pipefail
-          IFS=',' read -ra VARIANTS <<< "$(echo '${{ inputs.variants }}' | tr -d ' ')"
+          IFS=',' read -ra VARIANTS <<< "$(printf '%s' "$VARIANTS_INPUT" | tr -d ' ')"
           IFS=',' read -ra PLATFORMS <<< "$SUPPORTED_HOST_PLATFORMS"
           for variant in "${VARIANTS[@]}"; do
             case "$variant" in
@@ -78,9 +84,11 @@ jobs:
           done
 
       - name: Refuse upload when any archive contains SDK binaries or misses notices
+        env:
+          VARIANTS_INPUT: ${{ inputs.variants }}
         run: |
           set -euo pipefail
-          IFS=',' read -ra VARIANTS <<< "$(echo '${{ inputs.variants }}' | tr -d ' ')"
+          IFS=',' read -ra VARIANTS <<< "$(printf '%s' "$VARIANTS_INPUT" | tr -d ' ')"
           IFS=',' read -ra PLATFORMS <<< "$SUPPORTED_HOST_PLATFORMS"
           export VARIANTS_CSV="$(IFS=,; echo "${VARIANTS[*]}")"
           export PLATFORMS_CSV="$(IFS=,; echo "${PLATFORMS[*]}")"
@@ -169,9 +177,51 @@ jobs:
             dist/ai2cli-toolchain-*.zip.sha256
           if-no-files-found: error
 
-      - name: Remind maintainers to record checksums in scripts/toolchain-release.json
+      - name: Publish toolchain archives to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: |
-          echo "After publishing the archives, record each url, size, and SHA-256 in"
-          echo "scripts/toolchain-release.json under archives.<variant>.<platform>"
-          echo "so 'ai2cli toolchain install' can verify downloads and default to apk."
-          echo "Unsupported hosts have no apk archive and install the full variant instead."
+          set -euo pipefail
+          if ! [[ "$RELEASE_TAG" =~ ^[A-Za-z0-9._-]+$ ]]; then
+            echo "Invalid release_tag: $RELEASE_TAG" >&2
+            exit 1
+          fi
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" \
+              dist/ai2cli-toolchain-*.zip \
+              dist/ai2cli-toolchain-*.zip.sha256 \
+              --clobber
+          else
+            gh release create "$RELEASE_TAG" \
+              dist/ai2cli-toolchain-*.zip \
+              dist/ai2cli-toolchain-*.zip.sha256 \
+              --target "$GITHUB_SHA" \
+              --title "ai2cli toolchain ${RELEASE_TAG}" \
+              --notes "OSS-only ai2cli buildserver toolchain archives. Android SDK binaries are not included; install with an external SDK payload via 'ai2cli toolchain install --sdk <dir>'."
+          fi
+
+      - name: Record published archive URLs and checksums in scripts/toolchain-release.json
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          node scripts/record-toolchain-release.js \
+            --dist dist \
+            --tag "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY"
+
+      - name: Commit updated toolchain-release.json
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if git diff --quiet -- scripts/toolchain-release.json; then
+            echo "scripts/toolchain-release.json is already current"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add scripts/toolchain-release.json
+          git commit -m "Record toolchain release ${RELEASE_TAG}"
+          git push origin "HEAD:${GITHUB_REF_NAME}"
