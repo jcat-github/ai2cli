@@ -1,5 +1,5 @@
 {
-  "name": "@jcat-github/ai2cli",
+  "name": "@chakyu51/ai2cli",
   "version": "0.1.0",
   "description": "Headless local-file App Inventor CLI (scaffolding, inspection, diagnostics, YAIL generation, preview, release build)",
   "license": "Apache-2.0",

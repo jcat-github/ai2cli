@@ -69,7 +69,7 @@ dependencies. Re-run `npm link` after moving the checkout.
 ### Install from npm
 
 ```sh
-npm install -g @jcat-github/ai2cli
+npm install -g @chakyu51/ai2cli
 ai2cli --help
 ```
 
@@ -80,7 +80,7 @@ No npm publish is required. Build and install the package locally:
 ```sh
 cd ai2cli
 npm pack
-npm install --prefix /tmp/ai2cli-pkg-test ./jcat-github-ai2cli-0.1.0.tgz
+npm install --prefix /tmp/ai2cli-pkg-test ./chakyu51-ai2cli-0.1.0.tgz
 /tmp/ai2cli-pkg-test/node_modules/.bin/ai2cli --help
 ```
 
@@ -91,7 +91,7 @@ files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from t
 registry. Inspect the archive with:
 
 ```sh
-tar -tzf jcat-github-ai2cli-0.1.0.tgz
+tar -tzf chakyu51-ai2cli-0.1.0.tgz
 ```
 
 ### Verify the install
