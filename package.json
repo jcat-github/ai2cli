@@ -15,13 +15,16 @@
     "scaffolding",
     "preview"
   ],
-  "repository": "github:jcat-github/ai2cli",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jcat-github/ai2cli.git"
+  },
   "bugs": {
     "url": "https://github.com/jcat-github/ai2cli/issues"
   },
   "homepage": "https://github.com/jcat-github/ai2cli#readme",
   "bin": {
-    "ai2cli": "./bin/ai2cli.js"
+    "ai2cli": "bin/ai2cli.js"
   },
   "engines": {
     "node": ">=18"
