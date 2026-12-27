@@ -38,7 +38,6 @@
     "vendor/",
     "scripts/",
     "docs/",
-    "!docs/aegis/",
     "examples/sample-project/",
     "README.md",
     "SKILL.md",

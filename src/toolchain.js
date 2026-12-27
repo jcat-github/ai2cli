@@ -4,7 +4,7 @@
 // validation, release archive verification, SDK payload preparation, and
 // atomic installation into the user cache.
 //
-// Resolution order (see docs/aegis/plans/2026-12-26-lightweight-apk-build.md):
+// Resolution order:
 //   explicit --toolchain / AI2CLI_TOOLCHAIN
 //   -> user-cache install (<cache>/toolchain/<commit>/<variant>/<platform>)
 //   -> legacy <repo>/.toolchain/buildserver (source-provisioned fallback).

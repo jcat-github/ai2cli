@@ -84,8 +84,8 @@ npm install --prefix /tmp/ai2cli-pkg-test ./chakyu51-ai2cli-0.1.0.tgz
 /tmp/ai2cli-pkg-test/node_modules/.bin/ai2cli --help
 ```
 
-The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/` (excluding internal
-`docs/aegis/` plans), `examples/sample-project/`, `README.md`, `SKILL.md`, `LICENSE`, and
+The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/`, `examples/sample-project/`,
+`README.md`, `SKILL.md`, `LICENSE`, and
 `THIRD_PARTY_NOTICES.md`; it excludes `.toolchain/`, `node_modules/`, `test/`, and temporary
 files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from the local cache or
 registry. Inspect the archive with:

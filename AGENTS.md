@@ -47,8 +47,7 @@ honestly rather than hiding skipped tests.
 - `scripts/` — maintainer tooling, release metadata/notes recording, preview
   harness, and build verification.
 - `vendor/` — pinned upstream Blockly/App Inventor sources. Do not hand-edit.
-- `docs/` — user documentation. `docs/aegis/plans/` contains internal plans and
-  is excluded from the npm package.
+- `docs/` — user documentation.
 - `examples/sample-project/` — shipped with npm and used as the default project
   for verification scripts.
 
@@ -88,7 +87,7 @@ honestly rather than hiding skipped tests.
    package includes the current toolchain URLs/checksums.
 3. **npm package:** publish from the repo root under `@chakyu51/ai2cli`. The
    package is public (`publishConfig.access: "public"`) and includes the sample
-   project but excludes internal Aegis plans.
+   project.
 4. **README/install docs:** use the scoped npm name and the generated tarball
    filename `chakyu51-ai2cli-<version>.tgz`.
 

@@ -1,7 +1,7 @@
 # Toolchain Redistribution License Review
 
 Date: 2026-12-26
-Review target: `docs/aegis/plans/2026-12-26-lightweight-apk-build.md`, Task 1.4
+Review target: lightweight APK build toolchain packaging, Task 1.4
 Decision: **Gate not cleared for the original upstream-built toolchain archive; the split
 OSS-only archive passes the packaging gate implemented in Tasks 1.1 and 1.4 (see
 Post-Split Verification below). The external Android SDK payload remains excluded from
