@@ -187,7 +187,8 @@ jobs:
             --tag "$RELEASE_TAG" \
             --repo "$GITHUB_REPOSITORY" \
             --sha "$GITHUB_SHA" \
-            --out dist/toolchain-release-notes.md
+            --out dist/toolchain-release-notes.md \
+            --title-out dist/toolchain-release-title.txt
 
       - name: Publish toolchain archives to GitHub Releases
         env:
@@ -199,20 +200,21 @@ jobs:
             echo "Invalid release_tag: $RELEASE_TAG" >&2
             exit 1
           fi
+          TITLE="$(cat dist/toolchain-release-title.txt)"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" \
               dist/ai2cli-toolchain-*.zip \
               dist/ai2cli-toolchain-*.zip.sha256 \
               --clobber
             gh release edit "$RELEASE_TAG" \
-              --title "ai2cli toolchain archives (${RELEASE_TAG})" \
+              --title "$TITLE" \
               --notes-file dist/toolchain-release-notes.md
           else
             gh release create "$RELEASE_TAG" \
               dist/ai2cli-toolchain-*.zip \
               dist/ai2cli-toolchain-*.zip.sha256 \
               --target "$GITHUB_SHA" \
-              --title "ai2cli toolchain archives (${RELEASE_TAG})" \
+              --title "$TITLE" \
               --notes-file dist/toolchain-release-notes.md
           fi
 

@@ -20,6 +20,7 @@ function parseArgs(argv) {
     repo: process.env.GITHUB_REPOSITORY || '',
     sha: process.env.GITHUB_SHA || '',
     outPath: '',
+    titleOutPath: '',
     help: false,
   };
   for (let i = 0; i < argv.length; i++) {
@@ -46,6 +47,9 @@ function parseArgs(argv) {
       case '--out':
         options.outPath = takeValue();
         break;
+      case '--title-out':
+        options.titleOutPath = takeValue();
+        break;
       case '-h':
       case '--help':
         options.help = true;
@@ -66,7 +70,7 @@ function readManifest(archivePath) {
   return JSON.parse(manifestEntry.data.toString('utf8'));
 }
 
-function renderToolchainReleaseNotes(options = {}) {
+function collectToolchainReleaseData(options = {}) {
   const distDir = path.resolve(options.distDir || DEFAULT_DIST_DIR);
   const repo = String(options.repo || '').trim();
   const sha = String(options.sha || '').trim();
@@ -105,7 +109,19 @@ function renderToolchainReleaseNotes(options = {}) {
   if (!upstreamRepo || !upstreamCommit) {
     throw new Error('Toolchain manifests are missing upstreamRepo or upstreamCommit');
   }
+  return { repo, sha, packageJson, upstreamRepo, upstreamCommit, archives };
+}
 
+function renderTitleFromData(data, tag) {
+  const tagPart = tag ? ` — ${tag}` : '';
+  return (
+    `ai2cli ${data.packageJson.version} toolchain archives${tagPart} ` +
+    `(upstream ${data.upstreamCommit.slice(0, 12)})`
+  );
+}
+
+function renderNotesFromData(data) {
+  const { repo, sha, packageJson, upstreamRepo, upstreamCommit, archives } = data;
   const lines = [];
   lines.push(`- **ai2cli version:** ${packageJson.version}`);
   if (repo && sha) {
@@ -137,20 +153,40 @@ function renderToolchainReleaseNotes(options = {}) {
   return lines.join('\n');
 }
 
+function renderToolchainReleaseMetadata(options = {}) {
+  const data = collectToolchainReleaseData(options);
+  const tag = String(options.tag || '').trim();
+  return {
+    title: renderTitleFromData(data, tag),
+    body: renderNotesFromData(data),
+  };
+}
+
+function renderToolchainReleaseTitle(options = {}) {
+  return renderToolchainReleaseMetadata(options).title;
+}
+
+function renderToolchainReleaseNotes(options = {}) {
+  return renderToolchainReleaseMetadata(options).body;
+}
+
 function main(argv = process.argv.slice(2)) {
   try {
     const options = parseArgs(argv);
     if (options.help) {
       process.stdout.write(
-        'Usage: node scripts/render-toolchain-release-notes.js [--dist <dir>] [--tag <tag>] [--repo <owner/name>] [--sha <commit>] [--out <file>]\n'
+        'Usage: node scripts/render-toolchain-release-notes.js [--dist <dir>] [--tag <tag>] [--repo <owner/name>] [--sha <commit>] [--out <file>] [--title-out <file>]\n'
       );
       return 0;
     }
-    const notes = renderToolchainReleaseNotes(options);
+    const { title, body } = renderToolchainReleaseMetadata(options);
+    if (options.titleOutPath) {
+      fs.writeFileSync(path.resolve(options.titleOutPath), `${title}\n`, 'utf8');
+    }
     if (options.outPath) {
-      fs.writeFileSync(path.resolve(options.outPath), notes, 'utf8');
+      fs.writeFileSync(path.resolve(options.outPath), body, 'utf8');
     } else {
-      process.stdout.write(notes);
+      process.stdout.write(body);
     }
     return 0;
   } catch (err) {
@@ -166,6 +202,8 @@ if (require.main === module) {
 module.exports = {
   ARCHIVE_NAME_RE,
   parseArgs,
+  renderToolchainReleaseMetadata,
+  renderToolchainReleaseTitle,
   renderToolchainReleaseNotes,
   main,
 };

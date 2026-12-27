@@ -15,7 +15,10 @@ const {
   readJarLicenseEntries,
 } = require('../scripts/package-toolchain');
 const { recordToolchainRelease } = require('../scripts/record-toolchain-release');
-const { renderToolchainReleaseNotes } = require('../scripts/render-toolchain-release-notes');
+const {
+  renderToolchainReleaseNotes,
+  renderToolchainReleaseTitle,
+} = require('../scripts/render-toolchain-release-notes');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const LICENSE_ROOT = path.join(REPO_ROOT, 'scripts', 'toolchain-licenses');
@@ -246,6 +249,15 @@ test('render-toolchain-release-notes includes version, built commit, and upstrea
     repo: 'owner/repo',
     sha: 'abcdef1234567890abcdef1234567890abcdef12',
   });
+  const title = renderToolchainReleaseTitle({
+    distDir,
+    tag: 'toolchain-test',
+    repo: 'owner/repo',
+    sha: 'abcdef1234567890abcdef1234567890abcdef12',
+  });
+  assert.match(title, /^ai2cli 0\.1\.0 toolchain archives — toolchain-test/);
+  assert.match(title, /upstream 7109052d8fd0/);
+  assert.doesNotMatch(title, /\n/);
   assert.match(notes, /ai2cli version:/);
   assert.match(notes, /Built from:.*owner\/repo@abcdef123456/);
   assert.match(notes, /Upstream source:.*mit-cml\/appinventor-sources@7109052d8fd0/);
