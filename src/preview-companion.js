@@ -1800,6 +1800,43 @@ class PreviewBridge {
     return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1';
   }
 
+  _isAllowedHost(req) {
+    if (this.lan) {
+      return true;
+    }
+    const host = req.headers && req.headers.host;
+    if (!host) {
+      return false;
+    }
+    let hostname;
+    try {
+      hostname = new URL(`http://${host}`).hostname.toLowerCase();
+    } catch (_) {
+      return false;
+    }
+    return (
+      hostname === 'localhost' ||
+      hostname === '127.0.0.1' ||
+      hostname === '::1' ||
+      hostname === '[::1]'
+    );
+  }
+
+  _isCrossOrigin(req) {
+    const origin = req.headers && req.headers.origin;
+    if (!origin) {
+      return false;
+    }
+    let originHost;
+    try {
+      originHost = new URL(origin).host.toLowerCase();
+    } catch (_) {
+      return true;
+    }
+    const host = req.headers.host ? String(req.headers.host).toLowerCase() : '';
+    return originHost !== host;
+  }
+
   _isAuthorized(req, url, { allowRendezvousKey = null } = {}) {
     if (!this.lan || this._isLoopback(req)) {
       return true;
@@ -1817,7 +1854,6 @@ class PreviewBridge {
       'Content-Type': 'application/json; charset=utf-8',
       'Content-Length': Buffer.byteLength(body),
       'Cache-Control': 'no-cache',
-      'Access-Control-Allow-Origin': '*',
     });
     res.end(body);
   }
@@ -1827,7 +1863,6 @@ class PreviewBridge {
       'Content-Type': contentType,
       'Content-Length': Buffer.byteLength(text),
       'Cache-Control': 'no-cache',
-      'Access-Control-Allow-Origin': '*',
       ...extraHeaders,
     });
     res.end(text);
@@ -1885,7 +1920,6 @@ class PreviewBridge {
       res.writeHead(304, {
         ETag: etag,
         'Cache-Control': 'no-cache',
-        'Access-Control-Allow-Origin': '*',
       });
       res.end();
       return;
@@ -1896,7 +1930,6 @@ class PreviewBridge {
       'Content-Length': stat.size,
       ETag: etag,
       'Cache-Control': 'no-cache',
-      'Access-Control-Allow-Origin': '*',
     });
     stream.on('error', () => {
       try {
@@ -1911,10 +1944,17 @@ class PreviewBridge {
   async _handleRequest(req, res) {
     const url = new URL(req.url, `http://${req.headers.host || 'localhost'}`);
     const pathname = url.pathname;
+    if (!this._isAllowedHost(req)) {
+      this._sendJson(res, 403, { error: 'Host is not allowed for this bridge' });
+      return;
+    }
+    if (this._isCrossOrigin(req)) {
+      this._sendJson(res, 403, { error: 'Cross-origin requests are not allowed' });
+      return;
+    }
     if (req.method === 'OPTIONS') {
-      res.writeHead(200, {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'origin, content-type, x-ai2cli-code',
+      res.writeHead(204, {
+        'Access-Control-Allow-Headers': 'content-type, x-ai2cli-code',
         'Access-Control-Allow-Methods': 'POST,OPTIONS,GET,HEAD,PUT',
       });
       res.end();
@@ -2031,7 +2071,6 @@ class PreviewBridge {
       const body = registration ? JSON.stringify(registration) : '';
       res.writeHead(200, {
         'Content-Type': 'application/json',
-        'Access-Control-Allow-Origin': '*',
         'Cache-Control': 'no-cache, must-revalidate',
         Expires: 'Fri, 01 Jan 1990 00:00:00 GMT',
       });
@@ -2188,7 +2227,6 @@ class PreviewBridge {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
-        'Access-Control-Allow-Origin': '*',
       });
       const projection = parseStateProjection(url.searchParams, { includeSeq: true });
       res.write(

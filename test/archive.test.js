@@ -217,6 +217,33 @@ test('ZIP core: CRC check vector, deterministic writer, safe names, round-trip',
   assert.throws(() => readZip(tampered), /CRC mismatch/);
 });
 
+test('ZIP reader bounds per-entry, aggregate, and actual inflated sizes', () => {
+  const zip = createZip([{ name: 'zeros.bin', data: Buffer.alloc(4096) }]);
+  assert.equal(readZip(zip).length, 1);
+  assert.throws(
+    () => readZip(zip, { maxEntryUncompressedBytes: 1024 }),
+    /exceeds the maximum uncompressed size/
+  );
+
+  const two = createZip([
+    { name: 'a.bin', data: Buffer.alloc(600) },
+    { name: 'b.bin', data: Buffer.alloc(600) },
+  ]);
+  assert.throws(
+    () => readZip(two, { maxTotalUncompressedBytes: 1000 }),
+    /total uncompressed size exceeds the maximum/
+  );
+
+  // Under-declare the uncompressed size so the header cap cannot catch it;
+  // inflation itself must still be bounded by the declared/actual size.
+  const forged = Buffer.from(zip);
+  const localOffset = forged.indexOf(Buffer.from([0x50, 0x4b, 0x03, 0x04]));
+  const centralOffset = forged.indexOf(Buffer.from([0x50, 0x4b, 0x01, 0x02]));
+  forged.writeUInt32LE(8, localOffset + 22);
+  forged.writeUInt32LE(8, centralOffset + 24);
+  assert.throws(() => readZip(forged), /failed to inflate|size mismatch/);
+});
+
 test('validate/check validate project and .scm targets without writing files', (t) => {
   const tmp = tempDir(t);
   const project = copySampleProject(t, path.join(tmp, 'sample-project'));
@@ -254,6 +281,18 @@ test('validate reports malformed .bky and missing referenced assets', (t) => {
     false,
     'failed validation must not write YAIL'
   );
+
+  const emptyBkyProject = copySampleProject(t, path.join(tmp, 'empty-bky'));
+  fs.writeFileSync(path.join(emptyBkyProject, SCREEN_DIR, 'Screen1.bky'), '');
+  const emptyBky = runCli(['validate', emptyBkyProject]);
+  assert.notEqual(emptyBky.status, 0);
+  assert.match(emptyBky.stderr, /Invalid \.bky XML/);
+
+  const wrongRootProject = copySampleProject(t, path.join(tmp, 'wrong-root-bky'));
+  fs.writeFileSync(path.join(wrongRootProject, SCREEN_DIR, 'Screen1.bky'), '<foo></foo>');
+  const wrongRoot = runCli(['validate', wrongRootProject]);
+  assert.notEqual(wrongRoot.status, 0);
+  assert.match(wrongRoot.stderr, /root element must be <xml>/);
 
   const { dir: multi } = buildMultiScreenProject(t, path.join(tmp, 'missing-asset'));
   fs.rmSync(path.join(multi, 'assets', 'images', 'bg.png'));

@@ -245,9 +245,13 @@ function checkBlockMutation(frame, text, tagIndex) {
  * files fail in milliseconds instead of stalling the full generator.
  */
 function preflightBkyXml(bkyXml) {
-  const text = bkyXml && String(bkyXml).trim() ? String(bkyXml) : '<xml></xml>';
+  const text = bkyXml && String(bkyXml).trim() ? String(bkyXml) : '';
+  if (!text) {
+    throw invalidBky('', 'missing root element', 0);
+  }
   const stack = [];
   let rootSeen = false;
+  let rootName = null;
   let i = 0;
 
   while (i < text.length) {
@@ -339,6 +343,7 @@ function preflightBkyXml(bkyXml) {
         throw invalidBky(text, 'multiple root elements', lt);
       }
       rootSeen = true;
+      rootName = name;
     }
     const parent = stack[stack.length - 1];
     if (name === 'mutation') {
@@ -377,6 +382,9 @@ function preflightBkyXml(bkyXml) {
   }
   if (!rootSeen) {
     throw invalidBky(text, 'missing root element', 0);
+  }
+  if (rootName !== 'xml') {
+    throw invalidBky(text, 'root element must be <xml>', 0);
   }
   return text;
 }

@@ -223,6 +223,12 @@ function readToolchainManifest(dir) {
       );
     }
   }
+  if (!/^[0-9a-f]{40}$/i.test(manifest.upstreamCommit)) {
+    throw new ToolchainError(
+      `Invalid toolchain manifest at ${manifestPath}: upstreamCommit must be a 40-character hex commit hash`,
+      'invalid-manifest'
+    );
+  }
   if (!Array.isArray(manifest.capabilities) || manifest.capabilities.length === 0) {
     throw new ToolchainError(
       `Invalid toolchain manifest at ${manifestPath}: missing capabilities`,
@@ -804,6 +810,15 @@ function verifyToolchainArchive(buffer, options = {}) {
   if (!manifest || manifest.schema !== 2) {
     throw new ToolchainError(
       'Invalid toolchain manifest in archive: expected schema 2',
+      'invalid-manifest'
+    );
+  }
+  if (
+    typeof manifest.upstreamCommit !== 'string' ||
+    !/^[0-9a-f]{40}$/i.test(manifest.upstreamCommit)
+  ) {
+    throw new ToolchainError(
+      'Invalid toolchain manifest in archive: upstreamCommit must be a 40-character hex commit hash',
       'invalid-manifest'
     );
   }
@@ -1536,7 +1551,9 @@ async function installToolchain(options = {}) {
 
   // Prepare and stage the toolchain directory next to the final location so the
   // rename is atomic. Existing installs stay intact until everything validates.
-  const targetDir = path.join(cacheRoot, 'toolchain', manifest.upstreamCommit, variant, platformId);
+  const toolchainRoot = path.join(cacheRoot, 'toolchain');
+  const targetDir = path.resolve(toolchainRoot, manifest.upstreamCommit, variant, platformId);
+  assertInsideRoot(toolchainRoot, path.relative(toolchainRoot, targetDir), 'toolchain install target');
   fs.mkdirSync(path.dirname(targetDir), { recursive: true });
   const stagingDir = fs.mkdtempSync(path.join(path.dirname(targetDir), '.install-'));
   let sdkInfo = null;

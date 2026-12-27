@@ -520,8 +520,10 @@ async function validateProject(options = {}) {
         lintWarnings.push(issue);
         warnings.push(formatIssue(issue));
       }
-    } catch (_) {
-      // Malformed .bky XML is reported by the YAIL dry-run below.
+    } catch (err) {
+      const message = err && err.message ? err.message : String(err);
+      errors.push(`${bkyRel}: ${message}`);
+      continue;
     }
 
     assetReferences.push(...collectAssetReferences(parsed, entry.name, extensionsInfo.components));

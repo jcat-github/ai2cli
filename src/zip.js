@@ -29,6 +29,13 @@ const UTF8_FLAG = 0x0800;
 const MAX_UINT16 = 0xffff;
 const MAX_UINT32 = 0xffffffff;
 
+// Defensive limits so a small malicious archive cannot exhaust process memory
+// through an oversized entry or an aggregate of entries. Callers may raise
+// these explicitly when handling legitimately large payloads.
+const DEFAULT_MAX_ENTRY_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
+const DEFAULT_MAX_TOTAL_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024;
+const DEFAULT_MAX_ENTRIES = 10000;
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -306,12 +313,27 @@ function readZip(input, options = {}) {
   const totalEntries = buffer.readUInt16LE(eocdOffset + 10);
   const centralSize = buffer.readUInt32LE(eocdOffset + 12);
   const centralOffset = buffer.readUInt32LE(eocdOffset + 16);
+  const maxEntries =
+    options.maxEntries === undefined ? DEFAULT_MAX_ENTRIES : Number(options.maxEntries);
+  const maxEntryUncompressedBytes =
+    options.maxEntryUncompressedBytes === undefined
+      ? DEFAULT_MAX_ENTRY_UNCOMPRESSED_BYTES
+      : Number(options.maxEntryUncompressedBytes);
+  const maxTotalUncompressedBytes =
+    options.maxTotalUncompressedBytes === undefined
+      ? DEFAULT_MAX_TOTAL_UNCOMPRESSED_BYTES
+      : Number(options.maxTotalUncompressedBytes);
 
   if (diskNumber !== 0 || centralDisk !== 0) {
     throw new Error('Unsupported ZIP archive: multi-disk archives are not supported');
   }
   if (entriesOnDisk !== totalEntries) {
     throw new Error('Unsupported ZIP archive: split central directory is not supported');
+  }
+  if (totalEntries > maxEntries) {
+    throw new Error(
+      `Invalid ZIP archive: too many entries (${totalEntries}; maximum ${maxEntries})`
+    );
   }
   if (totalEntries === MAX_UINT16 || centralSize === MAX_UINT32 || centralOffset === MAX_UINT32) {
     throw new Error('Unsupported ZIP archive: ZIP64 archives are not supported');
@@ -343,6 +365,7 @@ function readZip(input, options = {}) {
   }
 
   const result = [];
+  let totalUncompressedBytes = 0;
   for (const entry of centralEntries) {
     if (entry.localOffset + 30 > buffer.length) {
       throw new Error(`Invalid ZIP archive: local header out of bounds (${entry.name})`);
@@ -376,12 +399,27 @@ function readZip(input, options = {}) {
       throw new Error(`Invalid ZIP archive: entry data out of bounds (${entry.name})`);
     }
     const payload = buffer.subarray(dataStart, dataEnd);
+    if (entry.uncompressedSize > maxEntryUncompressedBytes) {
+      throw new Error(
+        `Invalid ZIP archive: entry ${entry.name} exceeds the maximum uncompressed size ` +
+          `(${entry.uncompressedSize} > ${maxEntryUncompressedBytes} bytes)`
+      );
+    }
+    totalUncompressedBytes += entry.uncompressedSize;
+    if (totalUncompressedBytes > maxTotalUncompressedBytes) {
+      throw new Error(
+        `Invalid ZIP archive: total uncompressed size exceeds the maximum ` +
+          `(${totalUncompressedBytes} > ${maxTotalUncompressedBytes} bytes)`
+      );
+    }
     let data;
     if (entry.method === 0) {
       data = Buffer.from(payload);
     } else {
       try {
-        data = zlib.inflateRawSync(payload);
+        data = zlib.inflateRawSync(payload, {
+          maxOutputLength: entry.uncompressedSize === 0 ? 1 : entry.uncompressedSize,
+        });
       } catch (err) {
         throw new Error(`Invalid ZIP archive: failed to inflate ${entry.name} (${err.message})`);
       }

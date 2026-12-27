@@ -301,6 +301,25 @@ test('add-screen validates screen names and refuses duplicate screens', () => {
   assert.match(duplicate.stderr, /already exists/i);
 });
 
+test('add-screen refuses a symlinked package directory outside the project', (t) => {
+  const tmp = tempDir('ai2cli-phase5-symlink-');
+  t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+  const project = path.join(tmp, 'app');
+  const init = runCli(['init', project, '--name', 'SymlinkTest']);
+  assert.equal(init.status, 0, init.stderr);
+
+  const outside = path.join(tmp, 'outside');
+  fs.mkdirSync(outside, { recursive: true });
+  const sourceDir = path.join(project, 'src');
+  fs.rmSync(path.join(sourceDir, 'com'), { recursive: true, force: true });
+  fs.symlinkSync(outside, path.join(sourceDir, 'com'), 'dir');
+
+  const added = runCli(['add-screen', 'SettingsScreen', '--root', project]);
+  assert.notEqual(added.status, 0);
+  assert.match(added.stderr, /outside source directory/i);
+  assert.equal(fs.existsSync(path.join(outside, 'example')), false);
+});
+
 test('add-asset copies safe assets and rejects missing or unsafe targets', () => {
   const tmp = tempDir('ai2cli-phase5-asset-');
   const project = path.join(tmp, 'app');

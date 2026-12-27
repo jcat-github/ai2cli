@@ -13,6 +13,7 @@ const INDENT = '  ';
 const LINE_WIDTH = 100;
 
 const PRECEDENCE = {
+  let: 0,
   or: 1,
   and: 2,
   not: 3,
@@ -22,6 +23,7 @@ const PRECEDENCE = {
   multiplicative: 7,
   unary: 8,
   power: 9,
+  raw: 9.5,
   postfix: 10,
   primary: 11,
 };
@@ -155,10 +157,15 @@ class Formatter {
     });
     const signature = `to ${node.name}(${params.join(', ')})`;
     if (node.arrowExpr) {
+      // `-> dict{...}` is parsed as a return-type annotation followed by a
+      // block body; parenthesize a dict literal used as the arrow expression.
+      const arrow = node.arrowExpr;
+      const arrowText =
+        arrow.kind === 'dict' ? `(${this.formatExpr(arrow)})` : this.formatExpr(arrow);
       if (node.returnType) {
-        return `${pad}${signature} -> ${node.returnType} => ${this.formatExpr(node.arrowExpr)}`;
+        return `${pad}${signature} -> ${node.returnType} => ${arrowText}`;
       }
-      return `${pad}${signature} -> ${this.formatExpr(node.arrowExpr)}`;
+      return `${pad}${signature} -> ${arrowText}`;
     }
     const returnType = node.returnType ? ` -> ${node.returnType}` : '';
     return this.formatBlock(`${pad}${signature}${returnType}`, node.body || [], level);
@@ -415,7 +422,7 @@ class Formatter {
       case 'color':
         return { text: `#${node.hex}`, precedence: PRECEDENCE.primary };
       case 'raw_expr':
-        return { text: `raw_xml ${tripleQuote(node.xml)}`, precedence: PRECEDENCE.primary };
+        return { text: `raw_xml ${tripleQuote(node.xml)}`, precedence: PRECEDENCE.raw };
       case 'list':
         return {
           text: `[${(node.items || []).map((item) => this.formatExpr(item)).join(', ')}]`,
@@ -436,7 +443,7 @@ class Formatter {
           text:
             `let ${node.name} = ${this.formatExpr(node.init)} in ` +
             this.formatExpr(node.body),
-          precedence: PRECEDENCE.primary,
+          precedence: PRECEDENCE.let,
         };
       case 'unary': {
         const precedence =

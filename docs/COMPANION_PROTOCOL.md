@@ -204,11 +204,15 @@ The local bridge therefore:
 ### 2.3 Rendezvous endpoints (bridge implements these too)
 
 - `POST /rendezvous/` — form-urlencoded body as in §1.2. Stores the parsed fields under `key`
-  (for the bridge: in process memory) and responds `200` `text/plain` body `OK\n` with
-  `Access-Control-Allow-Origin: *`. `GET /rendezvous/test` returns `Connection OK\n`.
+  (for the bridge: in process memory) and responds `200` `text/plain` body `OK\n`.
+  `GET /rendezvous/test` returns `Connection OK\n`.
 - `GET /rendezvous/<key>` — `200` `application/json`; returns the stored JSON object, or an
   empty body if the key is unknown. Caching headers match upstream (`no-cache`).
 - The bridge does not implement `/rendezvous2/` (WebRTC signaling).
+- Unlike the phone-side HTTPD, the ai2cli bridge does not send permissive CORS headers. It
+  rejects cross-origin `Origin` headers and, in loopback mode, non-loopback `Host` headers so
+  a web page cannot read `/preview/*` or POST `/preview/screen` against the default bridge.
+  Tooling that is not a browser sends no `Origin` header and continues to work unchanged.
 
 ## 3. REPL YAIL payload and Scheme preamble
 

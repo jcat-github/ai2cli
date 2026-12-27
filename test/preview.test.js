@@ -1238,3 +1238,43 @@ exit 0
     log.join('\n')
   );
 });
+
+test('preview bridge rejects cross-origin browser requests and wildcard CORS', async () => {
+  const project = copySampleProject();
+  const bridge = createPreviewBridge({
+    scmPath: project.scmPath,
+    bkyPath: project.bkyPath,
+    packageName: 'com.example.clock.Screen1',
+    assetsDir: project.assetsDir,
+    projectId: 'clock',
+    port: 0,
+    watch: false,
+    push: false,
+  });
+  try {
+    await bridge.start();
+    const evilHeaders = { Origin: 'http://evil.example' };
+    const state = await fetch(`${bridge.url}/preview/state`, { headers: evilHeaders });
+    assert.equal(state.status, 403);
+    assert.equal(state.headers.get('access-control-allow-origin'), null);
+
+    const yail = await fetch(`${bridge.url}/preview/yail`, { headers: evilHeaders });
+    assert.equal(yail.status, 403);
+
+    const screen = await fetch(`${bridge.url}/preview/screen`, {
+      method: 'POST',
+      headers: { ...evilHeaders, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ screen: 'Screen1' }),
+    });
+    assert.equal(screen.status, 403);
+
+    // Same-origin browser requests remain usable without wildcard CORS.
+    const sameOrigin = await fetch(`${bridge.url}/preview/state`, {
+      headers: { Origin: bridge.url },
+    });
+    assert.equal(sameOrigin.status, 200);
+    assert.equal(sameOrigin.headers.get('access-control-allow-origin'), null);
+  } finally {
+    await bridge.stop();
+  }
+});

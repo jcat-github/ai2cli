@@ -269,6 +269,27 @@ function isWithin(root, candidate) {
   );
 }
 
+// Resolve symlinks on the nearest existing ancestor of `candidate` and verify
+// it stays inside `root`. Catches writes redirected through a symlinked
+// intermediate package directory even when the final path does not exist yet.
+function isRealPathWithinExistingRoot(root, candidate) {
+  let current = path.resolve(candidate);
+  const realRoot = fs.realpathSync(root);
+  while (!fs.existsSync(current)) {
+    const parent = path.dirname(current);
+    if (parent === current) {
+      return false;
+    }
+    current = parent;
+  }
+  const realCurrent = fs.realpathSync(current);
+  const rel = path.relative(realRoot, realCurrent);
+  return (
+    rel === '' ||
+    (rel !== '..' && !rel.startsWith('..' + path.sep) && !path.isAbsolute(rel))
+  );
+}
+
 function generateUuid() {
   return crypto.randomBytes(4).readInt32BE(0).toString();
 }
@@ -500,6 +521,12 @@ function addScreen(options = {}) {
   const screenBkyPath = path.join(packageDir, `${screenName}.bky`);
   if (!isWithin(project.sourceDir, screenScmPath)) {
     throw new Error(`Refusing to write screen outside source directory: ${screenName}`);
+  }
+  if (!isRealPathWithinExistingRoot(project.sourceDir, packageDir)) {
+    throw new Error(`Refusing to write screen outside source directory: ${screenName}`);
+  }
+  if (safeLstat(screenScmPath)) {
+    throw new Error(`Screen file for ${screenName} already exists: ${screenScmPath}`);
   }
   if (safeLstat(screenBkyPath)) {
     throw new Error(`Blocks file for screen ${screenName} already exists: ${screenBkyPath}`);

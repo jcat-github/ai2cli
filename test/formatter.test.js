@@ -145,6 +145,20 @@ test('formatter preserves expression precedence and associativity', () => {
   assert.equal(groupedNot, formatSource(groupedNot));
 });
 
+test('formatter keeps arrow dict literals, let expressions, and raw_xml postfix parseable', () => {
+  const cases = [
+    'to f() -> (dict{"a": 2})\n',
+    'to f() -> (let x = 2 in x + 1) * 10\n',
+    'to f() -> (raw_xml """<block type="math_number"/>""")[1]\n',
+  ];
+  for (const source of cases) {
+    const formatted = formatSource(source, 'greedy.ai2');
+    assert.equal(formatted, source, `unexpected formatting for ${JSON.stringify(source)}`);
+    assert.doesNotThrow(() => parseModuleSource(formatted, 'greedy.ai2'));
+    assert.equal(formatSource(formatted, 'greedy.ai2'), formatted);
+  }
+});
+
 test('formatting a project is idempotent and preserves compiled .scm/.bky output', async (t) => {
   const project = tempCopy(t);
   const before = await compileTarget(project);

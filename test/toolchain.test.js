@@ -1068,6 +1068,50 @@ test('verifyToolchainArchive rejects SDK binaries or broken manifests', (t) => {
   );
 });
 
+test('toolchain archives reject traversal in manifest.upstreamCommit', async (t) => {
+  const fixture = makePackagedFixture(t);
+  const cacheRoot = path.join(fixture.root, 'cache');
+  const baseEntries = readZip(fs.readFileSync(fixture.archivePath))
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => ({ name: entry.name, data: entry.data }));
+  const evilEntries = baseEntries.map((entry) => {
+    if (entry.name !== 'manifest.json') {
+      return entry;
+    }
+    const manifest = JSON.parse(entry.data.toString('utf8'));
+    manifest.upstreamCommit = '../../victim';
+    return { name: entry.name, data: Buffer.from(JSON.stringify(manifest, null, 2)) };
+  });
+  const evilArchive = createZip(evilEntries);
+  assert.throws(
+    () => verifyToolchainArchive(evilArchive, { variant: 'full', platformId: PLATFORM }),
+    /upstreamCommit must be a 40-character hex commit hash/
+  );
+
+  // The install path must reject the archive before touching a directory outside the cache.
+  const victimDir = path.resolve(cacheRoot, 'toolchain', '..', '..', 'victim', 'full', PLATFORM);
+  fs.mkdirSync(victimDir, { recursive: true });
+  fs.writeFileSync(path.join(victimDir, 'marker.txt'), 'keep');
+  const evilPath = path.join(fixture.root, 'evil-commit.zip');
+  fs.writeFileSync(evilPath, evilArchive);
+  const noEntryMetadata = path.join(fixture.root, 'release-no-entry.json');
+  fs.writeFileSync(
+    noEntryMetadata,
+    JSON.stringify({ schema: 1, upstreamCommit: COMMIT, archives: { full: {} } })
+  );
+  await assert.rejects(
+    installToolchain({
+      from: evilPath,
+      sdkPath: fixture.sdkOutDir,
+      cacheRoot,
+      releaseMetadataPath: noEntryMetadata,
+      env: {},
+    }),
+    /upstreamCommit must be a 40-character hex commit hash/
+  );
+  assert.equal(fs.readFileSync(path.join(victimDir, 'marker.txt'), 'utf8'), 'keep');
+});
+
 test('CLI toolchain install --from --sdk installs into --dir and doctor reports it', (t) => {
   const fixture = makePackagedFixture(t);
   const cacheRoot = path.join(fixture.root, 'cli-cache');
