@@ -177,6 +177,18 @@ jobs:
             dist/ai2cli-toolchain-*.zip.sha256
           if-no-files-found: error
 
+      - name: Generate toolchain release notes
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          node scripts/render-toolchain-release-notes.js \
+            --dist dist \
+            --tag "$RELEASE_TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --sha "$GITHUB_SHA" \
+            --out dist/toolchain-release-notes.md
+
       - name: Publish toolchain archives to GitHub Releases
         env:
           GH_TOKEN: ${{ github.token }}
@@ -192,13 +204,16 @@ jobs:
               dist/ai2cli-toolchain-*.zip \
               dist/ai2cli-toolchain-*.zip.sha256 \
               --clobber
+            gh release edit "$RELEASE_TAG" \
+              --title "ai2cli toolchain archives (${RELEASE_TAG})" \
+              --notes-file dist/toolchain-release-notes.md
           else
             gh release create "$RELEASE_TAG" \
               dist/ai2cli-toolchain-*.zip \
               dist/ai2cli-toolchain-*.zip.sha256 \
               --target "$GITHUB_SHA" \
-              --title "ai2cli toolchain ${RELEASE_TAG}" \
-              --notes "OSS-only ai2cli buildserver toolchain archives. Android SDK binaries are not included; install with an external SDK payload via 'ai2cli toolchain install --sdk <dir>'."
+              --title "ai2cli toolchain archives (${RELEASE_TAG})" \
+              --notes-file dist/toolchain-release-notes.md
           fi
 
       - name: Record published archive URLs and checksums in scripts/toolchain-release.json

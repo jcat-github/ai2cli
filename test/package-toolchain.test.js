@@ -15,6 +15,7 @@ const {
   readJarLicenseEntries,
 } = require('../scripts/package-toolchain');
 const { recordToolchainRelease } = require('../scripts/record-toolchain-release');
+const { renderToolchainReleaseNotes } = require('../scripts/render-toolchain-release-notes');
 
 const REPO_ROOT = path.resolve(__dirname, '..');
 const LICENSE_ROOT = path.join(REPO_ROOT, 'scripts', 'toolchain-licenses');
@@ -216,6 +217,40 @@ test('record-toolchain-release records release URLs, sizes, and checksums', (t) 
       }),
     /Invalid release tag/
   );
+});
+
+test('render-toolchain-release-notes includes version, built commit, and upstream source', (t) => {
+  const root = makeTemp('ai2cli-notes-test-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const distDir = path.join(root, 'dist');
+  fs.mkdirSync(distDir, { recursive: true });
+  const upstreamCommit = '7109052d8fd0dac78c54d3bf711e00d787ea04ce';
+  const archive = createZip([
+    {
+      name: 'manifest.json',
+      data: JSON.stringify({
+        schema: 2,
+        variant: 'apk',
+        platform: 'linux-x64',
+        capabilities: ['apk'],
+        upstreamRepo: 'https://github.com/mit-cml/appinventor-sources.git',
+        upstreamCommit,
+      }),
+    },
+  ]);
+  fs.writeFileSync(path.join(distDir, 'ai2cli-toolchain-apk-linux-x64.zip'), archive);
+
+  const notes = renderToolchainReleaseNotes({
+    distDir,
+    tag: 'toolchain-test',
+    repo: 'owner/repo',
+    sha: 'abcdef1234567890abcdef1234567890abcdef12',
+  });
+  assert.match(notes, /ai2cli version:/);
+  assert.match(notes, /Built from:.*owner\/repo@abcdef123456/);
+  assert.match(notes, /Upstream source:.*mit-cml\/appinventor-sources@7109052d8fd0/);
+  assert.match(notes, /Upstream commit:.*7109052d8fd0dac78c54d3bf711e00d787ea04ce/);
+  assert.match(notes, /Variant|variant `apk`/);
 });
 
 test('stripBuildServerJar removes SDK resources and preserves runtime files', () => {
