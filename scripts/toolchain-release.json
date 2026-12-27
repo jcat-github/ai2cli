@@ -3,7 +3,49 @@
   "upstreamCommit": "7109052d8fd0dac78c54d3bf711e00d787ea04ce",
   "note": "Tracked release metadata for ai2cli toolchain install. Only OSS-only toolchain archives are published; Android SDK binaries are never included. Supported host platforms: linux-x64, darwin-x64, darwin-arm64, win32-x64. The Toolchain release workflow uploads validated archives to GitHub Releases and automatically records archives.<variant>.<platform> (url, byte size, and SHA-256) here, then commits this file. Variants are apk (APK-only SDK payload, capabilities [apk]) and full (APK+AAB, capabilities [apk, aab]). When archives.apk.<platform> exists, install defaults to apk; unsupported hosts stay on the full variant. The installer verifies downloaded archives against these checksums and refuses mismatches. Local --from archives are accepted with their computed checksum when no published entry exists.",
   "archives": {
-    "apk": {},
-    "full": {}
+    "apk": {
+      "darwin-arm64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-apk-darwin-arm64.zip",
+        "sha256": "7c0c2f4446ec64f6206da19d80fc102cb9054d33d529ac977160426b35b63043",
+        "bytes": 41169895
+      },
+      "darwin-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-apk-darwin-x64.zip",
+        "sha256": "d8d86aeba5e1b25b8d5dc884185851d02912e0d2992bd2dcaf7272eab33edefe",
+        "bytes": 41169892
+      },
+      "linux-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-apk-linux-x64.zip",
+        "sha256": "2b44cff7aa6b79122373980d870c8acbefa97117bf8488995931cc23cfca1e4d",
+        "bytes": 41169889
+      },
+      "win32-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-apk-win32-x64.zip",
+        "sha256": "67977a2ae0890673fe940b27cd1838eaa8cc14182c76f6339d7969da3a6b28fd",
+        "bytes": 41169887
+      }
+    },
+    "full": {
+      "darwin-arm64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-full-darwin-arm64.zip",
+        "sha256": "0c6cac058f30dbbb6c044b5d1fc1659283f583d8c93c3323dd4ae720cf04f4c6",
+        "bytes": 41169719
+      },
+      "darwin-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-full-darwin-x64.zip",
+        "sha256": "198377951904537171cd6788edc54a700bf30ecaa230d6e2fd2179f96b9c1c7d",
+        "bytes": 41169716
+      },
+      "linux-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-full-linux-x64.zip",
+        "sha256": "9b1c611a1b65e6e5b1cad4919135bd56826380c1f5878afc6603dacc61271960",
+        "bytes": 41169715
+      },
+      "win32-x64": {
+        "url": "https://github.com/jcat-github/ai2cli/releases/download/toolchain-latest/ai2cli-toolchain-full-win32-x64.zip",
+        "sha256": "a5090d9e1907929d234737fea5b69279bb11789d6085bce650da9592b5e3a8c0",
+        "bytes": 41169718
+      }
+    }
   }
 }
