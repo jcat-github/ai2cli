@@ -36,6 +36,10 @@ const DEFAULT_MAX_ENTRY_UNCOMPRESSED_BYTES = 256 * 1024 * 1024;
 const DEFAULT_MAX_TOTAL_UNCOMPRESSED_BYTES = 1024 * 1024 * 1024;
 const DEFAULT_MAX_ENTRIES = 10000;
 
+// Names Windows refuses to create as files/directories, regardless of case or
+// extension (CON, CON.txt, COM1.log, ...).
+const WINDOWS_RESERVED_NAME_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9]|conin\$|conout\$)$/i;
+
 const CRC_TABLE = (() => {
   const table = new Uint32Array(256);
   for (let i = 0; i < 256; i++) {
@@ -72,6 +76,15 @@ function validateEntryName(name) {
   if (/^[A-Za-z]:/.test(name)) {
     throw new Error(`Unsafe ZIP entry name (drive path): ${name}`);
   }
+  for (let i = 0; i < name.length; i++) {
+    const code = name.charCodeAt(i);
+    if (code < 0x20 || code === 0x7f) {
+      throw new Error(`Unsafe ZIP entry name (control character): ${JSON.stringify(name)}`);
+    }
+    if (name[i] === ':') {
+      throw new Error(`Unsafe ZIP entry name (colon not allowed): ${name}`);
+    }
+  }
   const isDirectory = name.endsWith('/');
   const body = isDirectory ? name.slice(0, -1) : name;
   if (body.length === 0) {
@@ -81,8 +94,23 @@ function validateEntryName(name) {
     if (segment === '' || segment === '.' || segment === '..') {
       throw new Error(`Unsafe ZIP entry name (path segment "${segment}"): ${name}`);
     }
+    if (segment.endsWith('.') || segment.endsWith(' ')) {
+      throw new Error(
+        `Unsafe ZIP entry name (segment has a trailing dot or space): ${JSON.stringify(name)}`
+      );
+    }
+    const deviceStem = segment.split('.')[0];
+    if (WINDOWS_RESERVED_NAME_RE.test(deviceStem)) {
+      throw new Error(
+        `Unsafe ZIP entry name (reserved Windows device name "${segment}"): ${name}`
+      );
+    }
   }
-  return { name, isDirectory };
+  // Filesystems on macOS/Windows are commonly case-insensitive, and macOS
+  // treats NFC and NFD spellings as the same name. Detect collisions using a
+  // normalized key; the original name is still what gets written.
+  const collisionKey = body.normalize('NFC').toLowerCase();
+  return { name, isDirectory, collisionKey };
 }
 
 function compareNames(a, b) {
@@ -103,19 +131,24 @@ function createZip(entries) {
   }
 
   const prepared = [];
-  const seen = new Set();
+  const seen = new Map();
   for (const entry of entries) {
     if (!entry || typeof entry !== 'object') {
       throw new TypeError('ZIP entry must be an object with name and data');
     }
-    const { name, isDirectory } = validateEntryName(entry.name);
+    const { name, isDirectory, collisionKey } = validateEntryName(entry.name);
     if (isDirectory) {
       throw new Error(`createZip only writes file entries; directory name is not allowed: ${name}`);
     }
-    if (seen.has(name)) {
-      throw new Error(`Duplicate ZIP entry name: ${name}`);
+    if (seen.has(collisionKey)) {
+      const existing = seen.get(collisionKey);
+      throw new Error(
+        existing === name
+          ? `Duplicate ZIP entry name: ${name}`
+          : `Duplicate ZIP entry name: ${name} (collides with ${existing})`
+      );
     }
-    seen.add(name);
+    seen.set(collisionKey, name);
     const data = Buffer.isBuffer(entry.data)
       ? entry.data
       : Buffer.from(entry.data === undefined ? '' : entry.data);
@@ -240,7 +273,7 @@ function readCentralEntry(buffer, offset, limit, isZip64Unsupported, options = {
   }
   const nameBytes = buffer.subarray(offset + 46, offset + 46 + nameLength);
   const name = nameBytes.toString('utf8');
-  const { isDirectory } = validateEntryName(name);
+  const { isDirectory, collisionKey } = validateEntryName(name);
 
   const hostSystem = versionMadeBy >>> 8;
   const unixMode = (externalAttributes >>> 16) & 0xffff;
@@ -267,6 +300,7 @@ function readCentralEntry(buffer, offset, limit, isZip64Unsupported, options = {
       name,
       nameBytes,
       isDirectory,
+      collisionKey,
       flags,
       method,
       crc,
@@ -343,7 +377,7 @@ function readZip(input, options = {}) {
   }
 
   const centralEntries = [];
-  const seenNames = new Set();
+  const seenNames = new Map();
   let cursor = centralOffset;
   for (let i = 0; i < totalEntries; i++) {
     const parsed = readCentralEntry(
@@ -353,10 +387,14 @@ function readZip(input, options = {}) {
       (value) => value === MAX_UINT32,
       options
     );
-    if (seenNames.has(parsed.entry.name)) {
-      throw new Error(`Invalid ZIP archive: duplicate entry name (${parsed.entry.name})`);
+    if (seenNames.has(parsed.entry.collisionKey)) {
+      const existing = seenNames.get(parsed.entry.collisionKey);
+      throw new Error(
+        `Invalid ZIP archive: duplicate entry name (${parsed.entry.name}` +
+          (existing === parsed.entry.name ? ')' : `; collides with ${existing})`)
+      );
     }
-    seenNames.add(parsed.entry.name);
+    seenNames.set(parsed.entry.collisionKey, parsed.entry.name);
     centralEntries.push(parsed.entry);
     cursor = parsed.nextOffset;
   }

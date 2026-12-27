@@ -97,11 +97,15 @@ function toolchainFingerprint(toolchain) {
   if (manifest && manifest.schema === 2) {
     const files = (Array.isArray(manifest.files) ? manifest.files : [])
       .filter((record) => record && typeof record.path === 'string')
-      .map((record) => [record.path, record.sha256 || '', record.bytes ?? null])
+      .map((record) => [
+        record.path,
+        String(record.sha256 || '').toLowerCase(),
+        record.bytes ?? null,
+      ])
       .sort((a, b) => a[0].localeCompare(b[0]));
     const manifestSdkEntries = ((manifest.sdkPayload && manifest.sdkPayload.entries) || [])
       .filter((entry) => entry && typeof entry.path === 'string')
-      .map((entry) => [entry.path, entry.sha256 || ''])
+      .map((entry) => [entry.path, String(entry.sha256 || '').toLowerCase()])
       .sort((a, b) => a[0].localeCompare(b[0]));
     const sdkRecords =
       Array.isArray(toolchain.sdkPayloadRecords) && toolchain.sdkPayloadRecords.length > 0
@@ -118,7 +122,7 @@ function toolchainFingerprint(toolchain) {
         .slice()
         .sort(),
       buildServerSha256:
-        (manifest.buildServer && manifest.buildServer.sha256) || '',
+        String((manifest.buildServer && manifest.buildServer.sha256) || '').toLowerCase(),
       files,
       sdkPayload: sdkRecords,
     };
@@ -264,6 +268,10 @@ function readToolchainManifest(dir) {
       'invalid-manifest'
     );
   }
+  validateSdkPayloadEntries(
+    manifest.sdkPayload.entries,
+    `Invalid toolchain manifest at ${manifestPath}`
+  );
   return manifest;
 }
 
@@ -328,6 +336,49 @@ function assertInsideRoot(root, relative, label) {
   return resolved;
 }
 
+/**
+ * Validate sdkPayload.entries at manifest/archive verification time: every
+ * entry must be an object with a safe relative POSIX path and a SHA-256 hex
+ * digest. The path check rejects traversal, absolute paths, backslashes,
+ * Windows-reserved names, and case/Unicode-normalization collisions are
+ * detected by readZip when the SDK payload itself is an archive.
+ */
+function validateSdkPayloadEntries(entries, label) {
+  for (let index = 0; index < entries.length; index++) {
+    const entry = entries[index];
+    if (!entry || typeof entry !== 'object' || Array.isArray(entry)) {
+      throw new ToolchainError(
+        `${label}: sdkPayload.entries[${index}] must be an object`,
+        'invalid-manifest'
+      );
+    }
+    let validated;
+    try {
+      validated = validateEntryName(entry.path);
+    } catch (err) {
+      throw new ToolchainError(
+        `${label}: unsafe sdkPayload.entries[${index}].path ` +
+          `${JSON.stringify(entry.path)}: ${err.message}`,
+        'invalid-manifest'
+      );
+    }
+    if (validated.isDirectory) {
+      throw new ToolchainError(
+        `${label}: sdkPayload.entries[${index}].path must name a file, not a directory: ` +
+          JSON.stringify(entry.path),
+        'invalid-manifest'
+      );
+    }
+    if (typeof entry.sha256 !== 'string' || !/^[0-9a-f]{64}$/i.test(entry.sha256)) {
+      throw new ToolchainError(
+        `${label}: sdkPayload entry ${JSON.stringify(entry.path)} must have a ` +
+          '64-character hex sha256 digest',
+        'invalid-manifest'
+      );
+    }
+  }
+}
+
 function validateSdkPayloadDir(sdkDir, manifest, platform = process.platform, options = {}) {
   const required = requiredSdkEntryPaths(manifest, platform);
   const missing = [];
@@ -346,7 +397,11 @@ function validateSdkPayloadDir(sdkDir, manifest, platform = process.platform, op
     }
     const data = fs.readFileSync(absolute);
     const digest = sha256(data);
-    if (options.verifyManifestHash && entry.sha256 && digest !== entry.sha256) {
+    if (
+      options.verifyManifestHash &&
+      entry.sha256 &&
+      digest !== entry.sha256.toLowerCase()
+    ) {
       throw new ToolchainError(
         `SDK payload file ${entry.path} does not match the toolchain manifest checksum`,
         'sdk-checksum-mismatch'
@@ -392,7 +447,7 @@ function validateInstallRecordSdk(dir, record, manifest) {
     const digest = sha256(fs.readFileSync(absolute));
     const expected = recorded.get(entry.path);
     if (expected && expected.sha256) {
-      if (digest !== expected.sha256) {
+      if (digest !== String(expected.sha256).toLowerCase()) {
         throw new ToolchainError(
           `Android SDK payload file ${entry.path} has changed since install; ` +
             'rerun "ai2cli toolchain install --sdk <dir>"',
@@ -465,7 +520,7 @@ function validateToolchainDir(dir, options = {}) {
     );
   }
   const mainData = fs.readFileSync(mainJar);
-  if (sha256(mainData) !== manifest.buildServer.sha256) {
+  if (sha256(mainData) !== manifest.buildServer.sha256.toLowerCase()) {
     throw new ToolchainError(
       `Toolchain manifest checksum mismatch for ${mainJar}; the installation is corrupt. ` +
         'Reinstall with "ai2cli toolchain install --from <archive>".',
@@ -854,6 +909,10 @@ function verifyToolchainArchive(buffer, options = {}) {
       'invalid-manifest'
     );
   }
+  validateSdkPayloadEntries(
+    manifest.sdkPayload.entries,
+    'Invalid toolchain manifest in archive'
+  );
   if (options.variant && manifest.variant !== options.variant) {
     throw new ToolchainError(
       `Toolchain archive variant "${manifest.variant}" does not match requested variant "${options.variant}"`,
@@ -885,7 +944,10 @@ function verifyToolchainArchive(buffer, options = {}) {
       missing.push(record.path);
       continue;
     }
-    if (entry.data.length !== record.bytes || sha256(entry.data) !== record.sha256) {
+    if (
+      entry.data.length !== record.bytes ||
+      sha256(entry.data) !== String(record.sha256 || '').toLowerCase()
+    ) {
       mismatched.push(record.path);
     }
   }
@@ -905,7 +967,7 @@ function verifyToolchainArchive(buffer, options = {}) {
     );
   }
   const buildServerData = actual.get('run/lib/BuildServer.jar').data;
-  if (sha256(buildServerData) !== manifest.buildServer.sha256) {
+  if (sha256(buildServerData) !== manifest.buildServer.sha256.toLowerCase()) {
     throw new ToolchainError(
       'Toolchain archive BuildServer.jar does not match manifest.buildServer.sha256',
       'invalid-archive'
@@ -1042,8 +1104,9 @@ function looksLikeSdkPayloadDir(dir, requiredEntries) {
     return false;
   }
   return requiredEntries.some((entry) => {
+    const absolute = assertInsideRoot(dir, entry.path, 'SDK payload');
     try {
-      return fs.statSync(path.join(dir, entry.path)).isFile();
+      return fs.statSync(absolute).isFile();
     } catch (_) {
       return false;
     }
@@ -1066,8 +1129,9 @@ function resolveSdkSource(sdkPath, requiredEntries, platform) {
       const missing = requiredEntries
         .map((entry) => entry.path)
         .filter((entryPath) => {
+          const absolute = assertInsideRoot(resolved, entryPath, 'SDK payload');
           try {
-            return !fs.statSync(path.join(resolved, entryPath)).isFile();
+            return !fs.statSync(absolute).isFile();
           } catch (_) {
             return true;
           }
@@ -1082,7 +1146,10 @@ function resolveSdkSource(sdkPath, requiredEntries, platform) {
         sourceType: 'directory',
         sdkRoot: resolved,
         files: Object.fromEntries(
-          requiredEntries.map((entry) => [entry.path, path.join(resolved, entry.path)])
+          requiredEntries.map((entry) => [
+            entry.path,
+            assertInsideRoot(resolved, entry.path, 'SDK payload'),
+          ])
         ),
       };
     }
@@ -1283,7 +1350,7 @@ function copySdkPayload(source, requiredEntries, stagingDir) {
       }
     }
     const digest = sha256(data);
-    if (entry.sha256 && digest === entry.sha256) {
+    if (entry.sha256 && digest === entry.sha256.toLowerCase()) {
       // Matches the upstream pinned payload hash.
     }
     records.push({ path: entry.path, bytes: data.length, sha256: digest });
@@ -1389,7 +1456,10 @@ async function prepareSdkPayload(options) {
   // Record whether the supplied payload exactly matches the upstream manifest hashes.
   const matchesManifestPayload = requiredEntries.every((entry) => {
     const record = records.find((item) => item.path === entry.path);
-    return !entry.sha256 || (record && record.sha256 === entry.sha256);
+    return (
+      !entry.sha256 ||
+      (record && record.sha256 === entry.sha256.toLowerCase())
+    );
   });
   return {
     sdkDir: sdkTarget,

@@ -16,6 +16,8 @@ const COMPANION_ACTIVITY = `${COMPANION_PACKAGE}/.Screen1`;
 // for up to 10 seconds. Keep the client timeout above that window so abandoned
 // long-polls cannot steal queued return values or exhaust the HTTPD thread pool.
 const COMPANION_VALUES_TIMEOUT_MS = 15000;
+const RENDEZVOUS_BODY_LIMIT_BYTES = 64 * 1024;
+const FORBIDDEN_STATE_SEGMENTS = new Set(['__proto__', 'constructor', 'prototype']);
 const WEBRTC_MODE_ERROR =
   'WebRTC selected; the local bridge needs "Use Legacy Connection" in the Companion';
 const COMPACT_STATE_FIELDS = [
@@ -74,9 +76,19 @@ function hmacSha1Hex(key, input) {
 function randomSessionCode() {
   let code = '';
   for (let i = 0; i < 6; i++) {
-    code += String.fromCharCode(97 + Math.floor(Math.random() * 26));
+    code += String.fromCharCode(97 + crypto.randomInt(26));
   }
   return code;
+}
+
+function stateFieldSegments(field) {
+  const parts = String(field).split('.').filter(Boolean);
+  if (parts.some((part) => FORBIDDEN_STATE_SEGMENTS.has(part))) {
+    const err = new Error(`Invalid state field: ${field}`);
+    err.statusCode = 400;
+    throw err;
+  }
+  return parts;
 }
 
 function parseStateProjection(searchParams, options = {}) {
@@ -100,19 +112,26 @@ function parseStateProjection(searchParams, options = {}) {
   if (options.includeSeq && !fields.includes('stateSeq')) {
     fields = ['stateSeq', ...fields];
   }
+  for (const field of fields) {
+    stateFieldSegments(field);
+  }
   return fields;
 }
 
 function projectState(fullState, fields) {
-  const projected = {};
+  const projected = Object.create(null);
   for (const field of fields) {
-    const parts = String(field).split('.').filter(Boolean);
+    const parts = stateFieldSegments(field);
     if (parts.length === 0) {
       continue;
     }
     let value = fullState;
     for (const part of parts) {
-      if (value == null || typeof value !== 'object' || !(part in value)) {
+      if (
+        value == null ||
+        typeof value !== 'object' ||
+        !Object.prototype.hasOwnProperty.call(value, part)
+      ) {
         value = null;
         break;
       }
@@ -121,8 +140,12 @@ function projectState(fullState, fields) {
     let target = projected;
     for (let i = 0; i < parts.length - 1; i++) {
       const key = parts[i];
-      if (!target[key] || typeof target[key] !== 'object') {
-        target[key] = {};
+      if (
+        !Object.prototype.hasOwnProperty.call(target, key) ||
+        !target[key] ||
+        typeof target[key] !== 'object'
+      ) {
+        target[key] = Object.create(null);
       }
       target = target[key];
     }
@@ -385,8 +408,13 @@ async function fetchWithTimeout(url, options = {}, timeoutMs = 5000, externalSig
   }
 }
 
-async function getCompanionVersion(baseUrl, timeoutMs = 3000) {
-  const res = await fetchWithTimeout(`${baseUrl.replace(/\/+$/, '')}/_getversion`, {}, timeoutMs);
+async function getCompanionVersion(baseUrl, timeoutMs = 3000, signal = null) {
+  const res = await fetchWithTimeout(
+    `${baseUrl.replace(/\/+$/, '')}/_getversion`,
+    {},
+    timeoutMs,
+    signal
+  );
   const text = await res.text();
   if (!res.ok) {
     throw new Error(`Companion /_getversion returned HTTP ${res.status}`);
@@ -403,7 +431,7 @@ async function getCompanionVersion(baseUrl, timeoutMs = 3000) {
   return json;
 }
 
-async function putAsset(baseUrl, relativeName, bytes, timeoutMs = 10000) {
+async function putAsset(baseUrl, relativeName, bytes, timeoutMs = 10000, signal = null) {
   const url = `${baseUrl.replace(/\/+$/, '')}/?filename=${encodeURIComponent(relativeName)}`;
   const res = await fetchWithTimeout(
     url,
@@ -412,7 +440,8 @@ async function putAsset(baseUrl, relativeName, bytes, timeoutMs = 10000) {
       headers: { 'Content-Type': 'application/octet-stream' },
       body: bytes,
     },
-    timeoutMs
+    timeoutMs,
+    signal
   );
   const text = await res.text();
   if (!res.ok || text.trim() !== 'OK') {
@@ -443,7 +472,7 @@ function extensionResponseOk(text) {
 async function loadCompanionExtensions(
   baseUrl,
   extensionNames,
-  { fallbackNames = extensionNames, timeoutMs = 8000 } = {}
+  { fallbackNames = extensionNames, timeoutMs = 8000, signal = null } = {}
 ) {
   const base = baseUrl.replace(/\/+$/, '');
   const names = Array.isArray(extensionNames) ? extensionNames.filter(Boolean) : [];
@@ -452,7 +481,7 @@ async function loadCompanionExtensions(
   }
   const attempt = async (value) => {
     const url = `${base}/_extensions?extensions=${encodeURIComponent(value)}`;
-    const res = await fetchWithTimeout(url, { method: 'GET' }, timeoutMs);
+    const res = await fetchWithTimeout(url, { method: 'GET' }, timeoutMs, signal);
     const text = await res.text();
     return { ok: res.ok && extensionResponseOk(text), status: res.status, text: text.trim() };
   };
@@ -474,7 +503,7 @@ async function loadCompanionExtensions(
   );
 }
 
-async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
+async function postNewblocks(baseUrl, params, timeoutMs = 15000, signal = null) {
   const body = params.toString();
   const res = await fetchWithTimeout(
     `${baseUrl.replace(/\/+$/, '')}/_newblocks`,
@@ -483,7 +512,8 @@ async function postNewblocks(baseUrl, params, timeoutMs = 15000) {
       headers: { 'Content-Type': 'application/x-www-form-urlencoded; charset=UTF-8' },
       body,
     },
-    timeoutMs
+    timeoutMs,
+    signal
   );
   const text = await res.text();
   let json;
@@ -733,13 +763,16 @@ class PreviewBridge {
     this._buildPending = false;
     this._debounceTimer = null;
     this._retryTimer = null;
+    this._retryCompanion = null;
     this._pollTimer = null;
     this._heartbeatTimer = null;
     this._stopped = false;
+    this._stopPromise = null;
     this._pollGeneration = 0;
     this._pollActive = 0;
     this._pollCompanion = null;
     this._pollAbortController = null;
+    this._pushAbortController = null;
     this._pushRetryAttempts = 0;
     this._yailSession = null;
     this._screenHistory = [];
@@ -748,6 +781,7 @@ class PreviewBridge {
     this._generatedSuppressUntil = 0;
     this._compileInProgress = false;
     this._companionSwitchChain = Promise.resolve();
+    this._screenSwitchChain = Promise.resolve();
     this.externalInfo = { components: [], packages: [], errors: [] };
     this.externalComponents = [];
     this.externalPackages = [];
@@ -872,6 +906,9 @@ class PreviewBridge {
   }
 
   async _doBuild() {
+    if (this._stopped) {
+      throw new Error('Bridge has been stopped');
+    }
     if (!this._yailSession) {
       this._yailSession = createYailSession({
         runtime: this.runtime,
@@ -898,13 +935,25 @@ class PreviewBridge {
   }
 
   async _rebuildInternal(isInitial) {
+    if (this._stopped) {
+      return false;
+    }
     this._refreshExternalComponents();
     let result;
     try {
       await this._compilePendingAi2Changes();
+      if (this._stopped) {
+        return false;
+      }
       result = await this._doBuild();
+      if (this._stopped) {
+        return false;
+      }
     } catch (err) {
       const message = err && err.message ? err.message : String(err);
+      if (this._stopped) {
+        return false;
+      }
       this.state.ok = false;
       this.state.generationError = message;
       this.state.stateSeq++;
@@ -1056,6 +1105,9 @@ class PreviewBridge {
   }
 
   async rebuild() {
+    if (this._stopped) {
+      return false;
+    }
     if (this._buildChain) {
       this._buildPending = true;
       return this._buildChain;
@@ -1063,15 +1115,21 @@ class PreviewBridge {
     const run = (async () => {
       let outcome;
       do {
+        if (this._stopped) {
+          return false;
+        }
         this._buildPending = false;
         const ok = await this._rebuildInternal(false);
         if (outcome === undefined) {
           outcome = ok;
         }
+        if (this._stopped) {
+          return outcome;
+        }
         if (ok && this.pushEnabled && this.companion) {
           await this.schedulePush();
         }
-      } while (this._buildPending);
+      } while (this._buildPending && !this._stopped);
       return outcome;
     })();
     this._buildChain = run.finally(() => {
@@ -1089,47 +1147,64 @@ class PreviewBridge {
       err.statusCode = 400;
       throw err;
     }
-    const files = findScreenFiles(this.sourceDir, screenName);
-    if (!files) {
-      const err = new Error(`Screen not found: ${screenName}`);
-      err.statusCode = 404;
-      throw err;
-    }
-    const previous = {
-      screen: this.screen,
-      scmPath: this.scmPath,
-      bkyPath: this.bkyPath,
-      packageName: this.packageName,
-    };
-    const changed = previous.screen !== screenName;
-    if (changed) {
-      if (options.skipHistory !== true) {
-        this._screenHistory.push(previous);
+    const run = async () => {
+      const files = findScreenFiles(this.sourceDir, screenName);
+      if (!files) {
+        const err = new Error(`Screen not found: ${screenName}`);
+        err.statusCode = 404;
+        throw err;
       }
-      this.screen = screenName;
-      this.scmPath = path.resolve(files.scmPath);
-      this.bkyPath = path.resolve(files.bkyPath);
-      this.packageName = this.packagePrefix
-        ? `${this.packagePrefix}.${screenName}`
-        : this.packageName;
-      this.state.screen = screenName;
-      this.state.packageName = this.packageName;
-      this.state.watcher = {
-        ...this.state.watcher,
+      // Never mutate the active screen while a build for the previous screen
+      // is in flight: serialize against the build chain first.
+      while (this._buildChain) {
+        try {
+          await this._buildChain;
+        } catch (_) {
+          // The build chain reports its own errors through state/logs.
+        }
+      }
+      if (this._stopped) {
+        return { ok: false, screen: this.screen, changed: false };
+      }
+      const previous = {
+        screen: this.screen,
         scmPath: this.scmPath,
         bkyPath: this.bkyPath,
-        screen: screenName,
+        packageName: this.packageName,
       };
-      this._refreshExternalComponents();
-      this._log(`switching screen to ${screenName}`);
-      const ok = await this.rebuild();
-      return { ok, screen: screenName, changed: true };
-    }
-    if (options.force === true) {
-      const ok = await this.rebuild();
-      return { ok, screen: screenName, changed: false };
-    }
-    return { ok: this.state.ok, screen: screenName, changed: false };
+      const changed = previous.screen !== screenName;
+      if (changed) {
+        if (options.skipHistory !== true) {
+          this._screenHistory.push(previous);
+        }
+        this.screen = screenName;
+        this.scmPath = path.resolve(files.scmPath);
+        this.bkyPath = path.resolve(files.bkyPath);
+        this.packageName = this.packagePrefix
+          ? `${this.packagePrefix}.${screenName}`
+          : this.packageName;
+        this.state.screen = screenName;
+        this.state.packageName = this.packageName;
+        this.state.watcher = {
+          ...this.state.watcher,
+          scmPath: this.scmPath,
+          bkyPath: this.bkyPath,
+          screen: screenName,
+        };
+        this._refreshExternalComponents();
+        this._log(`switching screen to ${screenName}`);
+        const ok = await this.rebuild();
+        return { ok, screen: screenName, changed: true };
+      }
+      if (options.force === true) {
+        const ok = await this.rebuild();
+        return { ok, screen: screenName, changed: false };
+      }
+      return { ok: this.state.ok, screen: screenName, changed: false };
+    };
+    const operation = this._screenSwitchChain.then(run, run);
+    this._screenSwitchChain = operation.catch(() => {});
+    return operation;
   }
 
   _enqueueCompanionScreenSwitch(screenName, { pop = false } = {}) {
@@ -1181,7 +1256,11 @@ class PreviewBridge {
       if (data.stateSeq > waiter.since) {
         clearTimeout(waiter.timer);
         this._pollWaiters.delete(waiter);
-        waiter.resolve(data);
+        try {
+          waiter.resolve(data);
+        } catch (_) {
+          // The client may have disconnected after the waiter was selected.
+        }
       }
     }
   }
@@ -1245,6 +1324,11 @@ class PreviewBridge {
     ) {
       return this.companion;
     }
+    if (this.companion) {
+      this._stopValuePolling();
+      this._clearConnectRetry();
+      this._abortActivePush();
+    }
     this.companion = {
       url: normalizedUrl,
       hmacKey,
@@ -1267,11 +1351,41 @@ class PreviewBridge {
     return this.companion;
   }
 
-  async _syncCompanion(companion, { reset = false, resetSeq = false } = {}) {
+  _clearConnectRetry(companion = null) {
+    if (companion && this._retryCompanion !== companion) {
+      return;
+    }
+    if (this._retryTimer) {
+      clearTimeout(this._retryTimer);
+      this._retryTimer = null;
+    }
+    this._retryCompanion = null;
+  }
+
+  _abortActivePush() {
+    if (this._pushAbortController) {
+      try {
+        this._pushAbortController.abort();
+      } catch (_) {
+        // ignore
+      }
+    }
+  }
+
+  async _syncCompanion(companion, { reset = false, resetSeq = false, signal = null } = {}) {
     if (!companion) {
       throw new Error('No Companion target configured');
     }
-    const version = await getCompanionVersion(companion.url, 3000);
+    if (this._stopped || this.companion !== companion || companion.modeMismatch) {
+      return null;
+    }
+    const version = await getCompanionVersion(companion.url, 3000, signal);
+    // The target can be replaced, stopped, or switched to WebRTC while
+    // /_getversion is in flight. Do not publish connection/poll state for a
+    // stale target.
+    if (this._stopped || this.companion !== companion || companion.modeMismatch) {
+      return null;
+    }
     companion.version = version.version || null;
     companion.fqcn = version.fqcn;
     companion.connected = true;
@@ -1292,6 +1406,7 @@ class PreviewBridge {
       companion.seq = 1;
       companion.macrosSent = false;
     }
+    this._clearConnectRetry(companion);
     this.state.companion = this._companionState(companion);
     this.state.stateSeq++;
     this._notify();
@@ -1304,23 +1419,41 @@ class PreviewBridge {
   }
 
   _startValuePolling(companion) {
-    if (this._stopped) {
+    if (
+      this._stopped ||
+      this.companion !== companion ||
+      companion.modeMismatch ||
+      !companion.connected
+    ) {
       return;
     }
-    if (this._pollTimer) {
+    const sameCompanionPolling =
+      this._pollCompanion === companion &&
+      (this._pollTimer || this._pollActive === this._pollGeneration);
+    if (sameCompanionPolling) {
       return;
     }
-    if (this._pollActive === this._pollGeneration && this._pollCompanion === companion) {
-      return;
+    if (this._pollTimer || this._pollActive || this._pollCompanion) {
+      this._stopValuePolling();
     }
     const generation = ++this._pollGeneration;
     this._pollCompanion = companion;
     const tick = async () => {
       this._pollTimer = null;
-      if (this._stopped || generation !== this._pollGeneration) {
+      const isCurrent = () =>
+        !this._stopped &&
+        generation === this._pollGeneration &&
+        this._pollCompanion === companion &&
+        this.companion === companion &&
+        !companion.modeMismatch;
+      if (!isCurrent()) {
         return;
       }
-      if (!this.companion || this.companion !== companion || !companion.connected) {
+      if (!companion.connected) {
+        if (companion.pollHealthy !== false) {
+          companion.pollHealthy = false;
+          this._refreshPollState(companion, true);
+        }
         return;
       }
       this._pollActive = generation;
@@ -1333,26 +1466,48 @@ class PreviewBridge {
           COMPANION_VALUES_TIMEOUT_MS,
           controller.signal
         );
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          !this._stopped &&
+          generation === this._pollGeneration &&
+          this._pollCompanion === companion &&
+          this.companion === companion &&
+          !companion.modeMismatch
+        ) {
           const prevHealthy = companion.pollHealthy;
           const prevError = companion.lastPollError;
           const prevEventAt = companion.lastEventAt;
-          companion.pollHealthy = true;
           companion.lastPollAt = new Date().toISOString();
-          companion.lastPollError = null;
-          if (Array.isArray(json && json.values) && json.values.length > 0) {
-            companion.lastEventAt = new Date().toISOString();
+          if (json && json.status === 'OK') {
+            companion.pollHealthy = true;
+            companion.lastPollError = null;
+            if (Array.isArray(json.values) && json.values.length > 0) {
+              companion.lastEventAt = new Date().toISOString();
+            }
+            this._processValues(json.values);
+          } else {
+            companion.pollHealthy = false;
+            companion.lastPollError =
+              json && json.message
+                ? String(json.message)
+                : `Companion /_values returned status ${JSON.stringify(
+                    json && json.status
+                  )}`;
           }
           changed =
             prevHealthy !== companion.pollHealthy ||
             prevError !== companion.lastPollError ||
             prevEventAt !== companion.lastEventAt;
-          if (generation === this._pollGeneration && json && json.status === 'OK') {
-            this._processValues(json.values);
-          }
         }
       } catch (err) {
-        if (!controller.signal.aborted) {
+        if (
+          !controller.signal.aborted &&
+          !this._stopped &&
+          generation === this._pollGeneration &&
+          this._pollCompanion === companion &&
+          this.companion === companion &&
+          !companion.modeMismatch
+        ) {
           const prevHealthy = companion.pollHealthy;
           const prevError = companion.lastPollError;
           companion.pollHealthy = false;
@@ -1369,10 +1524,14 @@ class PreviewBridge {
       if (this._pollActive === generation) {
         this._pollActive = 0;
       }
-      if (this._stopped || generation !== this._pollGeneration) {
+      if (!isCurrent()) {
         return;
       }
-      if (!this.companion || this.companion !== companion || !companion.connected) {
+      if (!companion.connected) {
+        if (companion.pollHealthy !== false) {
+          companion.pollHealthy = false;
+          this._refreshPollState(companion, true);
+        }
         return;
       }
       this._pollTimer = setTimeout(tick, 300);
@@ -1400,23 +1559,31 @@ class PreviewBridge {
     }
   }
 
-  async _pushCurrent() {
+  async _pushCurrent(signal = null) {
     const c = this.companion;
     if (!c) {
-      return;
+      return false;
     }
+    const stillCurrent = () =>
+      !this._stopped && this.companion === c && !c.modeMismatch;
     if (c.modeMismatch) {
       throw new Error(c.lastError || WEBRTC_MODE_ERROR);
     }
     if (!c.connected) {
-      await this._syncCompanion(c);
+      const synced = await this._syncCompanion(c, { signal });
+      if (!synced || !stillCurrent()) {
+        return false;
+      }
     }
     if (this.yail === null || this.yail === undefined || this.yail === '') {
-      return;
+      return false;
     }
 
     let assetsPushed = 0;
     for (const asset of this.assets) {
+      if (!stillCurrent()) {
+        return false;
+      }
       const marker = `${asset.size}:${asset.mtimeMs}`;
       if (c.pushedAssets.get(asset.name) === marker) {
         continue;
@@ -1427,12 +1594,18 @@ class PreviewBridge {
       } catch (_) {
         continue;
       }
-      await putAsset(c.url, asset.name, bytes);
+      await putAsset(c.url, asset.name, bytes, 10000, signal);
+      if (!stillCurrent()) {
+        return false;
+      }
       c.pushedAssets.set(asset.name, marker);
       assetsPushed++;
     }
 
     if (this.externalPackages.length > 0) {
+      if (!stillCurrent()) {
+        return false;
+      }
       const externalAssets = this.assets.filter((asset) =>
         asset.name.startsWith('external_comps/')
       );
@@ -1453,8 +1626,11 @@ class PreviewBridge {
         await loadCompanionExtensions(
           c.url,
           extensionTypes.length > 0 ? extensionTypes : this.externalPackages,
-          { fallbackNames: this.externalPackages }
+          { fallbackNames: this.externalPackages, signal }
         );
+        if (!stillCurrent()) {
+          return false;
+        }
         c.extensionsSignature = signature;
         this._log(
           `loaded ${this.externalPackages.length} external component package(s) on Companion`
@@ -1462,12 +1638,9 @@ class PreviewBridge {
       }
     }
 
-    let code = this.yail;
-    if (!c.macrosSent) {
-      code = PROTECT_ENUM_ANDROID + code;
-      c.macrosSent = true;
-    }
-    let quoted = quoteUnicode(code);
+    let quoted = quoteUnicode(
+      c.macrosSent ? this.yail : PROTECT_ENUM_ANDROID + this.yail
+    );
     const attempt = async (seq) => {
       const blockid = '-1';
       const mac = hmacSha1Hex(c.hmacKey, quoted + seq + blockid);
@@ -1477,24 +1650,32 @@ class PreviewBridge {
         code: quoted,
         blockid,
       });
-      return postNewblocks(c.url, params, 20000);
+      return postNewblocks(c.url, params, 20000, signal);
     };
 
     let seq = c.seq || 1;
     let response = await attempt(seq);
+    if (!stillCurrent()) {
+      return false;
+    }
     if (!response || response.status !== 'OK') {
       const message =
         response && response.message ? response.message : 'Companion rejected code push';
       // A lost seq (e.g. Companion restarted) is recovered by re-syncing once
       // and resetting only the sequence/macro state, preserving assets/extensions.
       c.lastRecoveryReason = message;
-      await this._syncCompanion(c, { resetSeq: true });
-      if (!c.macrosSent) {
-        quoted = quoteUnicode(PROTECT_ENUM_ANDROID + this.yail);
-        c.macrosSent = true;
+      const synced = await this._syncCompanion(c, { resetSeq: true, signal });
+      if (!synced || !stillCurrent()) {
+        return false;
       }
+      quoted = quoteUnicode(
+        c.macrosSent ? this.yail : PROTECT_ENUM_ANDROID + this.yail
+      );
       seq = 1;
       response = await attempt(seq);
+      if (!stillCurrent()) {
+        return false;
+      }
       if (!response || response.status !== 'OK') {
         throw new Error(
           response && response.message ? response.message : 'Companion rejected code push'
@@ -1504,6 +1685,9 @@ class PreviewBridge {
         `recovered Companion session after: ${message} (seq reset; macro preamble resent)`
       );
     }
+    // Only record that the macro preamble was sent after the Companion
+    // acknowledged the push. A transport failure must retry with it.
+    c.macrosSent = true;
     c.seq = seq + 1;
     this._processValues(response.values);
     this.state.companion = this._companionState(c);
@@ -1521,10 +1705,11 @@ class PreviewBridge {
       `pushed revision ${this.state.revision} to Companion (${quoted.length} chars, ` +
         `${assetsPushed} asset(s))`
     );
+    return true;
   }
 
   schedulePush() {
-    if (!this.pushEnabled || !this.companion) {
+    if (this._stopped || !this.pushEnabled || !this.companion) {
       return Promise.resolve();
     }
     if (this.companion.modeMismatch) {
@@ -1535,12 +1720,32 @@ class PreviewBridge {
         return;
       }
       const c = this.companion;
+      if (c.modeMismatch) {
+        return;
+      }
+      const controller = new AbortController();
+      this._pushAbortController = controller;
       try {
-        await this._pushCurrent();
+        await this._pushCurrent(controller.signal);
+        if (!this._stopped && this.companion === c && !c.modeMismatch) {
+          this._clearConnectRetry(c);
+        }
       } catch (err) {
         const message = err && err.message ? err.message : String(err);
         c.connected = false;
+        c.macrosSent = false;
+        if (this._stopped) {
+          return;
+        }
+        if (this.companion !== c) {
+          c.lastError = message;
+          return;
+        }
+        if (c.modeMismatch) {
+          return;
+        }
         c.lastError = message;
+        c.pollHealthy = false;
         this.state.companion = this._companionState(c);
         this.state.lastPush = {
           at: new Date().toISOString(),
@@ -1551,6 +1756,11 @@ class PreviewBridge {
         this.state.stateSeq++;
         this._notify();
         this._log(`push failed: ${message}`);
+        this.scheduleConnectRetry(c, 60);
+      } finally {
+        if (this._pushAbortController === controller) {
+          this._pushAbortController = null;
+        }
       }
     };
     this._pushChain = this._pushChain.then(run, run);
@@ -1558,22 +1768,48 @@ class PreviewBridge {
   }
 
   scheduleConnectRetry(companion, attempts = 60) {
-    if (this._stopped || this._retryTimer || companion.modeMismatch) {
+    if (
+      this._stopped ||
+      !companion ||
+      this.companion !== companion ||
+      companion.modeMismatch
+    ) {
       return;
     }
     if (attempts <= 0) {
       this._log('gave up waiting for Companion to become reachable');
       return;
     }
-    this._retryTimer = setTimeout(async () => {
+    if (this._retryTimer) {
+      if (this._retryCompanion === companion) {
+        return;
+      }
+      this._clearConnectRetry();
+    }
+    const timer = setTimeout(async () => {
+      if (this._retryTimer !== timer) {
+        return;
+      }
       this._retryTimer = null;
+      this._retryCompanion = null;
       if (this._stopped || this.companion !== companion || companion.modeMismatch) {
         return;
       }
       try {
-        await this._syncCompanion(companion);
+        const synced = await this._syncCompanion(companion);
+        if (
+          !synced ||
+          this._stopped ||
+          this.companion !== companion ||
+          companion.modeMismatch
+        ) {
+          return;
+        }
         await this.schedulePush();
       } catch (err) {
+        if (this._stopped || this.companion !== companion || companion.modeMismatch) {
+          return;
+        }
         const message = err && err.message ? err.message : String(err);
         companion.lastError = message;
         if (this.state.lastPush === null) {
@@ -1582,8 +1818,10 @@ class PreviewBridge {
         this.scheduleConnectRetry(companion, attempts - 1);
       }
     }, 500);
-    if (typeof this._retryTimer.unref === 'function') {
-      this._retryTimer.unref();
+    this._retryTimer = timer;
+    this._retryCompanion = companion;
+    if (typeof timer.unref === 'function') {
+      timer.unref();
     }
   }
 
@@ -1591,15 +1829,23 @@ class PreviewBridge {
     if (!this.companion) {
       return false;
     }
-    if (this.companion.modeMismatch) {
+    if (this._stopped || this.companion.modeMismatch) {
       return false;
     }
     const c = this.companion;
+    this._clearConnectRetry(c);
     try {
-      await this._syncCompanion(c);
+      const synced = await this._syncCompanion(c);
+      if (!synced || this._stopped || this.companion !== c || c.modeMismatch) {
+        return false;
+      }
+      this._clearConnectRetry(c);
       await this.schedulePush();
-      return true;
+      return !this._stopped && this.companion === c && !c.modeMismatch;
     } catch (err) {
+      if (this._stopped || this.companion !== c || c.modeMismatch) {
+        return false;
+      }
       const message = err && err.message ? err.message : String(err);
       c.connected = false;
       c.lastError = message;
@@ -1868,6 +2114,25 @@ class PreviewBridge {
     res.end(text);
   }
 
+  _sendMethodNotAllowed(res, req, allowed) {
+    const methods = Array.isArray(allowed) ? allowed : [allowed];
+    this._sendJson(res, 405, {
+      error: `Method ${req.method} not allowed (expected ${methods.join(' or ')})`,
+    });
+  }
+
+  _parseProjectionOrReject(res, url, options) {
+    try {
+      return { ok: true, projection: parseStateProjection(url.searchParams, options) };
+    } catch (err) {
+      if (err && err.statusCode === 400) {
+        this._sendJson(res, 400, { error: err.message });
+        return { ok: false, projection: null };
+      }
+      throw err;
+    }
+  }
+
   _serveAsset(res, req, assetPath, url) {
     if (!this._isAuthorized(req, url)) {
       this._sendJson(res, 401, { error: 'Session code required' });
@@ -1904,9 +2169,27 @@ class PreviewBridge {
       this._sendJson(res, 403, { error: 'Asset path escapes assets directory' });
       return;
     }
+    let realRoot;
+    let realTarget;
+    try {
+      realRoot = fs.realpathSync(root);
+      realTarget = fs.realpathSync(fullPath);
+    } catch (_) {
+      this._sendJson(res, 404, { error: 'Asset not found' });
+      return;
+    }
+    const relativeReal = path.relative(realRoot, realTarget);
+    if (
+      relativeReal === '..' ||
+      relativeReal.startsWith(`..${path.sep}`) ||
+      path.isAbsolute(relativeReal)
+    ) {
+      this._sendJson(res, 403, { error: 'Asset path escapes assets directory' });
+      return;
+    }
     let stat;
     try {
-      stat = fs.statSync(fullPath);
+      stat = fs.statSync(realTarget);
     } catch (_) {
       this._sendJson(res, 404, { error: 'Asset not found' });
       return;
@@ -1924,7 +2207,7 @@ class PreviewBridge {
       res.end();
       return;
     }
-    const stream = fs.createReadStream(fullPath);
+    const stream = fs.createReadStream(realTarget);
     res.writeHead(200, {
       'Content-Type': contentTypeFor(fullPath),
       'Content-Length': stat.size,
@@ -1962,6 +2245,10 @@ class PreviewBridge {
     }
 
     if (pathname === '/' || pathname === '') {
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       if (!this._isAuthorized(req, url)) {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
@@ -1988,7 +2275,7 @@ class PreviewBridge {
       if (req.method === 'POST') {
         let body;
         try {
-          body = await readBody(req);
+          body = await readBody(req, RENDEZVOUS_BODY_LIMIT_BYTES);
         } catch (err) {
           this._sendJson(res, 400, { error: err.message });
           return;
@@ -2027,20 +2314,25 @@ class PreviewBridge {
             target.modeMismatch = false;
             this.connectCompanion().catch(() => {});
           } else if (registration.webrtc === 'true') {
-            const c = this.companion;
-            if (c) {
-              this._stopValuePolling();
-              if (this._retryTimer) {
-                clearTimeout(this._retryTimer);
-                this._retryTimer = null;
-              }
-              c.connected = false;
-              c.lastError = WEBRTC_MODE_ERROR;
-              c.modeMismatch = true;
-              this.state.companion = this._companionState(c);
-              this.state.stateSeq++;
-              this._notify();
+            let c = this.companion;
+            if (!c) {
+              // Keep a diagnostic target even when WebRTC is selected before
+              // any legacy connection was established.
+              const targetUrl = ipaddr
+                ? `http://${ipaddr}:8001`
+                : 'webrtc://legacy-disabled';
+              c = this._setCompanion(targetUrl, this.sessionCode);
             }
+            this._stopValuePolling();
+            this._clearConnectRetry();
+            this._abortActivePush();
+            c.connected = false;
+            c.lastError = WEBRTC_MODE_ERROR;
+            c.modeMismatch = true;
+            c.pollHealthy = false;
+            this.state.companion = this._companionState(c);
+            this.state.stateSeq++;
+            this._notify();
             this._log(WEBRTC_MODE_ERROR);
           }
         }
@@ -2054,14 +2346,24 @@ class PreviewBridge {
         this._sendText(res, 200, 'ai2cli rendezvous endpoint\n');
         return;
       }
+      this._sendMethodNotAllowed(res, req, ['GET', 'POST']);
+      return;
     }
 
-    if (pathname === '/rendezvous/test' && req.method === 'GET') {
+    if (pathname === '/rendezvous/test') {
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       this._sendText(res, 200, 'Connection OK\n', 'application/json', { 'Cache-Control': 'no-cache' });
       return;
     }
 
-    if (pathname.startsWith('/rendezvous/') && req.method === 'GET') {
+    if (pathname.startsWith('/rendezvous/')) {
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       const key = decodeURIComponent(pathname.slice('/rendezvous/'.length));
       if (this.lan && !this._isAuthorized(req, url, { allowRendezvousKey: key })) {
         this._sendJson(res, 401, { error: 'Session code required' });
@@ -2083,8 +2385,15 @@ class PreviewBridge {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
       }
-      const projection = parseStateProjection(url.searchParams);
-      this._sendJson(res, 200, this.getProjectedState(projection));
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
+      const parsed = this._parseProjectionOrReject(res, url);
+      if (!parsed.ok) {
+        return;
+      }
+      this._sendJson(res, 200, this.getProjectedState(parsed.projection));
       return;
     }
 
@@ -2143,6 +2452,10 @@ class PreviewBridge {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
       }
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       if (!this.yail) {
         this._sendJson(res, 503, {
           error: this.state.generationError || 'No YAIL generated yet',
@@ -2162,12 +2475,20 @@ class PreviewBridge {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
       }
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       const since = Number(url.searchParams.get('since') || '0');
       const timeout = Math.max(
         0,
         Math.min(30000, Number(url.searchParams.get('timeout') || '10000'))
       );
-      const projection = parseStateProjection(url.searchParams, { includeSeq: true });
+      const parsed = this._parseProjectionOrReject(res, url, { includeSeq: true });
+      if (!parsed.ok) {
+        return;
+      }
+      const projection = parsed.projection;
       const fullState = this.getState();
       const data = projection ? projectState(fullState, projection) : fullState;
       if (data.stateSeq > since || timeout === 0) {
@@ -2183,7 +2504,11 @@ class PreviewBridge {
               const payloadState = waiter.projection
                 ? projectState(state, waiter.projection)
                 : state;
-              this._sendJson(res, 200, payloadState);
+              if (!res.destroyed && !res.writableEnded) {
+                this._sendJson(res, 200, payloadState);
+              }
+            } catch (_) {
+              // The client may have closed while the state was being written.
             } finally {
               resolve();
             }
@@ -2194,11 +2519,15 @@ class PreviewBridge {
           this._pollWaiters.delete(waiter);
           try {
             const current = this.getState();
-            this._sendJson(
-              res,
-              200,
-              waiter.projection ? projectState(current, waiter.projection) : current
-            );
+            if (!res.destroyed && !res.writableEnded) {
+              this._sendJson(
+                res,
+                200,
+                waiter.projection ? projectState(current, waiter.projection) : current
+              );
+            }
+          } catch (_) {
+            // The client may have closed while the timeout response was written.
           } finally {
             resolve();
           }
@@ -2223,12 +2552,20 @@ class PreviewBridge {
         this._sendJson(res, 401, { error: 'Session code required' });
         return;
       }
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
+      const parsed = this._parseProjectionOrReject(res, url, { includeSeq: true });
+      if (!parsed.ok) {
+        return;
+      }
+      const projection = parsed.projection;
       res.writeHead(200, {
         'Content-Type': 'text/event-stream; charset=utf-8',
         'Cache-Control': 'no-cache',
         Connection: 'keep-alive',
       });
-      const projection = parseStateProjection(url.searchParams, { includeSeq: true });
       res.write(
         `retry: 1000\nevent: state\ndata: ${JSON.stringify(
           this.getProjectedState(projection)
@@ -2242,11 +2579,19 @@ class PreviewBridge {
     }
 
     if (pathname.startsWith('/assets/')) {
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       this._serveAsset(res, req, pathname.slice('/assets/'.length), url);
       return;
     }
 
     if (pathname.startsWith('/ode/download/file/')) {
+      if (req.method !== 'GET') {
+        this._sendMethodNotAllowed(res, req, 'GET');
+        return;
+      }
       const rest = pathname.slice('/ode/download/file/'.length);
       const slash = rest.indexOf('/');
       if (slash === -1) {
@@ -2270,52 +2615,53 @@ class PreviewBridge {
     if (this._stopped) {
       throw new Error('Bridge has been stopped');
     }
-    // Always validate the project and generate REPL YAIL before serving anything.
     try {
+      // Always validate the project and generate REPL YAIL before serving anything.
       await this._rebuildInternal(true);
-    } catch (err) {
-      this._closeYailSession();
-      throw err;
-    }
-
-    this.server = http.createServer((req, res) => {
-      this._handleRequest(req, res).catch((err) => {
-        try {
-          if (!res.headersSent) {
-            this._sendJson(res, 500, { error: err.message || String(err) });
-          } else {
-            res.end();
-          }
-        } catch (_) {
-          // ignore
-        }
-      });
-    });
-    await new Promise((resolve, reject) => {
-      this.server.once('error', reject);
-      this.server.listen(this.requestedPort, this.host, () => resolve());
-    });
-    this.server.on('error', (err) => this._log(`preview server error: ${err.message}`));
-    this.port = this.server.address().port;
-    this.state.server = { host: this.host, port: this.port, lan: this.lan };
-    this.state.stateSeq++;
-    this._heartbeatTimer = setInterval(() => {
-      for (const res of this._sseClients.keys()) {
-        try {
-          res.write(': ping\n\n');
-        } catch (_) {
-          this._sseClients.delete(res);
-        }
+      if (this._stopped) {
+        throw new Error('Bridge has been stopped');
       }
-    }, 15000);
-    if (typeof this._heartbeatTimer.unref === 'function') {
-      this._heartbeatTimer.unref();
-    }
 
-    this._startWatcher();
+      this.server = http.createServer((req, res) => {
+        this._handleRequest(req, res).catch((err) => {
+          try {
+            if (!res.headersSent) {
+              this._sendJson(res, 500, { error: err.message || String(err) });
+            } else {
+              res.end();
+            }
+          } catch (_) {
+            // ignore
+          }
+        });
+      });
+      await new Promise((resolve, reject) => {
+        this.server.once('error', reject);
+        this.server.listen(this.requestedPort, this.host, () => resolve());
+      });
+      if (this._stopped) {
+        throw new Error('Bridge has been stopped');
+      }
+      this.server.on('error', (err) => this._log(`preview server error: ${err.message}`));
+      this.port = this.server.address().port;
+      this.state.server = { host: this.host, port: this.port, lan: this.lan };
+      this.state.stateSeq++;
+      this._heartbeatTimer = setInterval(() => {
+        for (const res of this._sseClients.keys()) {
+          try {
+            res.write(': ping\n\n');
+          } catch (_) {
+            this._sseClients.delete(res);
+          }
+        }
+      }, 15000);
+      if (typeof this._heartbeatTimer.unref === 'function') {
+        this._heartbeatTimer.unref();
+      }
 
-    if (this.usbOptions) {
-      try {
+      this._startWatcher();
+
+      if (this.usbOptions) {
         this.usb = setupUsb({
           port: this.port,
           device: this.usbOptions.device,
@@ -2332,75 +2678,114 @@ class PreviewBridge {
         // The Companion may still be starting its AppInvHTTPD; connectCompanion
         // schedules the retry loop if it is not reachable yet.
         await this.connectCompanion();
-      } catch (err) {
-        await this.stop();
-        throw err;
+      } else if (this.companionUrl) {
+        const companion = this._setCompanion(this.companionUrl, this.defaultHmacKey);
+        await this.connectCompanion();
+        if (!companion.connected) {
+          this.scheduleConnectRetry(companion, 60);
+        }
       }
-    } else if (this.companionUrl) {
-      const companion = this._setCompanion(this.companionUrl, this.defaultHmacKey);
-      await this.connectCompanion();
-      if (!companion.connected) {
-        this.scheduleConnectRetry(companion, 60);
-      }
-    }
 
-    this._notify();
-    return this;
+      if (this._stopped) {
+        throw new Error('Bridge has been stopped');
+      }
+      this._notify();
+      return this;
+    } catch (err) {
+      try {
+        await this.stop();
+      } catch (_) {
+        // Preserve the original start failure.
+      }
+      throw err;
+    }
   }
 
   async stop() {
-    if (this._stopped) {
-      return;
+    if (this._stopPromise) {
+      return this._stopPromise;
     }
-    this._stopped = true;
-    this._stopWatcher();
-    this._stopValuePolling();
-    this._closeYailSession();
-    if (this._retryTimer) {
-      clearTimeout(this._retryTimer);
-      this._retryTimer = null;
-    }
-    if (this._heartbeatTimer) {
-      clearInterval(this._heartbeatTimer);
-      this._heartbeatTimer = null;
-    }
-    for (const waiter of Array.from(this._pollWaiters)) {
-      clearTimeout(waiter.timer);
-      this._pollWaiters.delete(waiter);
-      try {
-        waiter.resolve(this.getState());
-      } catch (_) {
-        // ignore
+    this._stopPromise = (async () => {
+      if (this._stopped && !this.server && !this._buildChain && !this._pushChain) {
+        return;
       }
-    }
-    for (const res of Array.from(this._sseClients.keys())) {
-      try {
-        res.end();
-      } catch (_) {
-        // ignore
-      }
-      this._sseClients.delete(res);
-    }
-    if (this.usb) {
-      cleanupUsb(this.usb);
-    }
-    const server = this.server;
-    this.server = null;
-    if (server) {
-      await new Promise((resolve) => {
-        server.close(() => resolve());
-        if (typeof server.closeAllConnections === 'function') {
-          server.closeAllConnections();
+      this._stopped = true;
+      this._stopWatcher();
+      this._stopValuePolling();
+      if (this.companion) {
+        this.companion.pollHealthy = false;
+        if (this.state.companion) {
+          this.state.companion = this._companionState(this.companion);
         }
-      });
-    }
-    if (this._pushChain) {
-      try {
-        await this._pushChain;
-      } catch (_) {
-        // ignore
       }
-    }
+      this._clearConnectRetry();
+      this._abortActivePush();
+      if (this._heartbeatTimer) {
+        clearInterval(this._heartbeatTimer);
+        this._heartbeatTimer = null;
+      }
+      for (const waiter of Array.from(this._pollWaiters)) {
+        clearTimeout(waiter.timer);
+        this._pollWaiters.delete(waiter);
+        try {
+          waiter.resolve(this.getState());
+        } catch (_) {
+          // ignore
+        }
+      }
+      for (const res of Array.from(this._sseClients.keys())) {
+        try {
+          res.end();
+        } catch (_) {
+          // ignore
+        }
+        this._sseClients.delete(res);
+      }
+      if (this.usb) {
+        cleanupUsb(this.usb);
+      }
+      const server = this.server;
+      this.server = null;
+      if (server) {
+        await new Promise((resolve) => {
+          let resolved = false;
+          const finish = () => {
+            if (!resolved) {
+              resolved = true;
+              resolve();
+            }
+          };
+          try {
+            server.close(finish);
+          } catch (_) {
+            finish();
+          }
+          if (typeof server.closeAllConnections === 'function') {
+            try {
+              server.closeAllConnections();
+            } catch (_) {
+              // ignore
+            }
+          }
+        });
+      }
+      if (this._buildChain) {
+        try {
+          await this._buildChain;
+        } catch (_) {
+          // ignore
+        }
+      }
+      if (this._pushChain) {
+        try {
+          await this._pushChain;
+        } catch (_) {
+          // ignore
+        }
+      }
+      this._closeYailSession();
+    })();
+    return this._stopPromise;
   }
 }
 

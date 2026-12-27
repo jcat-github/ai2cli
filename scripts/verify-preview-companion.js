@@ -684,7 +684,9 @@ function insertButtonHandlerBlock(bkyXml, blockXml) {
   const buttonIndex = bkyXml.indexOf('<block type="Button1_Click"');
   if (buttonIndex === -1) {
     throw new Error(
-      'The harness navigation setup expects a Button1_Click handler in the project .bky'
+      'The offline mock harness is sample-project-shaped: it expects a Button1_Click handler ' +
+        'in the project .bky so it can add navigation blocks. Use --project examples/sample-project ' +
+        'for the mock flow, or --real/--companion-url for another project.'
     );
   }
   const closeIndex = findMatchingStatementClose(bkyXml, buttonIndex);
@@ -732,6 +734,14 @@ function prepareProjectCopy(projectSource) {
     fs.cpSync(source, project, { recursive: true });
     assertNoSymlinks(project);
     const layout = findProjectLayout(project);
+    if (layout.mainScreen !== 'Screen1') {
+      throw new Error(
+        `The offline mock harness is sample-project-shaped: it expects the main screen to be named ` +
+          `Screen1, but ${projectSource} declares ${layout.mainScreen}. Use ` +
+          `--project examples/sample-project for the mock flow, or --real/--companion-url for ` +
+          `another project.`
+      );
+    }
     const screenDir = path.dirname(layout.scmPath);
     const screen2ScmPath = path.join(screenDir, 'Screen2.scm');
     const screen2BkyPath = path.join(screenDir, 'Screen2.bky');
@@ -743,7 +753,11 @@ function prepareProjectCopy(projectSource) {
 
     const scm = fs.readFileSync(layout.scmPath, 'utf8');
     if (!scm.includes('"$Name":"Screen1"')) {
-      throw new Error('The harness expects the project main .scm to contain "$Name":"Screen1"');
+      throw new Error(
+        'The offline mock harness is sample-project-shaped: it expects the main .scm to contain ' +
+          '"$Name":"Screen1". Use --project examples/sample-project for the mock flow, or ' +
+          '--real/--companion-url for another project.'
+      );
     }
     fs.writeFileSync(
       screen2ScmPath,

@@ -9,9 +9,80 @@ const {
   preflightBkyXml,
 } = require('./harness');
 const { generateWithChromium } = require('./chromium');
-const { loadExternalComponents, findProjectRootForScm } = require('./extensions');
+const { loadExternalComponents } = require('./extensions');
 
 const RUNTIME_MODES = ['auto', 'linkedom', 'jsdom', 'chromium'];
+
+function safeRealpath(target) {
+  const absolute = path.resolve(target);
+  try {
+    return fs.realpathSync(absolute);
+  } catch (_) {
+    try {
+      return path.join(fs.realpathSync(path.dirname(absolute)), path.basename(absolute));
+    } catch (_) {
+      return absolute;
+    }
+  }
+}
+
+// Resolve the owning App Inventor project without an arbitrary directory
+// depth cap; deeply nested Java packages are valid project layouts.
+function findProjectRootForScm(scmPath) {
+  let dir = path.dirname(path.resolve(scmPath));
+  for (;;) {
+    for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
+      const candidate = path.join(dir, rel);
+      try {
+        if (fs.statSync(candidate).isFile()) {
+          const propertiesDir = path.dirname(candidate);
+          return path.basename(propertiesDir) === 'youngandroidproject' &&
+            path.basename(candidate) === 'project.properties'
+            ? path.dirname(propertiesDir)
+            : propertiesDir;
+        }
+      } catch (_) {
+        // Try the next candidate.
+      }
+    }
+    const parent = path.dirname(dir);
+    if (parent === dir) {
+      return null;
+    }
+    dir = parent;
+  }
+}
+
+function assertSafeOutputPath(outPath, scmPath, bkyPath) {
+  const outReal = safeRealpath(outPath);
+  const scmReal = safeRealpath(scmPath);
+  const bkyReal = safeRealpath(bkyPath);
+  if (outReal === scmReal || outReal === bkyReal) {
+    throw new Error(
+      `Refusing to overwrite an input source file with generated YAIL: --out ${outPath} ` +
+        `resolves to ${outReal === scmReal ? scmPath : bkyPath}`
+    );
+  }
+  let outStat = null;
+  try {
+    outStat = fs.statSync(outPath);
+  } catch (_) {
+    // A new output file is fine.
+  }
+  if (outStat) {
+    if (outStat.isDirectory()) {
+      throw new Error(`Refusing to write YAIL to a directory: ${outPath}`);
+    }
+    if (!outStat.isFile()) {
+      throw new Error(`Refusing to overwrite non-regular output file: ${outPath}`);
+    }
+    if (!/\.yail$/i.test(outPath)) {
+      throw new Error(
+        `Refusing to overwrite existing non-.yail file with generated YAIL: ${outPath}`
+      );
+    }
+  }
+}
 
 function validateGeneratedYail(code, options) {
   const { packageName, formName, forRepl, hasEvents, hasNonFormComponents } = options;
@@ -161,6 +232,11 @@ class YailSession {
     const scmPath = path.resolve(options.scmPath);
     const bkyPath = path.resolve(options.bkyPath);
     const outPath = options.outPath ? path.resolve(options.outPath) : undefined;
+    if (outPath) {
+      // Guard before reading/generating so the input .scm/.bky can never be
+      // truncated by a self-referential --out.
+      assertSafeOutputPath(outPath, scmPath, bkyPath);
+    }
     let externalComponents = options.externalComponents;
     if (!Array.isArray(externalComponents)) {
       const projectRoot = options.projectRoot || findProjectRootForScm(scmPath);

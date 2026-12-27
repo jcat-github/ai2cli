@@ -1,5 +1,6 @@
 'use strict';
 
+const crypto = require('crypto');
 const fs = require('fs');
 const path = require('path');
 const { parseJavaProperties } = require('./properties');
@@ -266,13 +267,33 @@ function setProjectProperties(propertiesPath, updates) {
   if (entries.length === 0) {
     return { changed: false, propertiesPath };
   }
+  // Validate every update before touching the file. A value such as
+  // "MyApp\nmain=..." would otherwise inject extra properties (and a key
+  // containing a newline would corrupt the file), while a failure midway
+  // could leave the original file untouched but the operation half-done.
+  const validated = entries.map(([key, value]) => {
+    if (typeof key !== 'string' || !/^[A-Za-z_][A-Za-z0-9_.-]*$/.test(key)) {
+      throw new Error(
+        `Invalid project.properties key ${JSON.stringify(key)}: expected letters, digits, ` +
+          'underscores, dots, or hyphens'
+      );
+    }
+    const text = String(value);
+    if (/[\x00-\x1f\x7f]/.test(text)) {
+      throw new Error(
+        `Invalid project.properties value for "${key}": newline, carriage return, NUL, ` +
+          'and other control characters are not allowed'
+      );
+    }
+    return [key, text];
+  });
   const before = fs.readFileSync(propertiesPath, 'utf8');
   const eol = before.includes('\r\n') ? '\r\n' : '\n';
   const lines = before.split(/\r?\n/);
   if (lines.length > 0 && lines[lines.length - 1] === '') {
     lines.pop();
   }
-  const pending = new Map(entries);
+  const pending = new Map(validated);
   const next = lines.map((line) => {
     const match = line.match(/^\s*([^#!\s][^=]*?)\s*=/);
     if (!match) {
@@ -293,7 +314,23 @@ function setProjectProperties(propertiesPath, updates) {
   if (after === before) {
     return { changed: false, propertiesPath };
   }
-  fs.writeFileSync(propertiesPath, after, 'utf8');
+  // Write to a sibling temp file and atomically replace, so a crash or full
+  // disk cannot leave a truncated project.properties behind.
+  const tempPath = path.join(
+    path.dirname(propertiesPath),
+    `.${path.basename(propertiesPath)}.tmp-${process.pid}-${crypto.randomBytes(4).toString('hex')}`
+  );
+  try {
+    fs.writeFileSync(tempPath, after, 'utf8');
+    fs.renameSync(tempPath, propertiesPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch (_) {
+      // Best-effort cleanup of the temp file.
+    }
+    throw err;
+  }
   return { changed: true, propertiesPath };
 }
 

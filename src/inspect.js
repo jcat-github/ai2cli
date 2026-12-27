@@ -39,7 +39,7 @@ function firstLine(text) {
 
 function findPropertiesUpward(startDir) {
   let dir = path.resolve(startDir);
-  for (let i = 0; i < 12; i++) {
+  for (;;) {
     for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
       const candidate = path.join(dir, rel);
       try {
@@ -423,13 +423,17 @@ function inspectTarget(target, options = {}) {
   if (!target) {
     throw new Error('tree requires a project directory or .scm file');
   }
-  const absolute = path.resolve(target);
+  const requested = path.resolve(target);
   let stat;
   try {
-    stat = fs.statSync(absolute);
+    stat = fs.statSync(requested);
   } catch (_) {
     throw new Error(`Target not found: ${target}`);
   }
+  // Explicit targets are followed through symlinks for read-only inspection;
+  // symlinked entries discovered while scanning a project tree are rejected.
+  const absolute = fs.realpathSync(requested);
+  stat = fs.statSync(absolute);
 
   const lines = [];
   let screens = [];
@@ -452,10 +456,16 @@ function inspectTarget(target, options = {}) {
     const scmFiles = collectScmFiles(project.sourceDir, project.projectRoot);
     screens = scmFiles.map((scmPath) => {
       const name = path.basename(scmPath, path.extname(scmPath));
+      const bkyPath = scmPath.replace(/\.scm$/i, '.bky');
+      const bkyStat = safeStat(bkyPath);
+      if (bkyStat && bkyStat.isSymbolicLink()) {
+        const rel = path.relative(project.projectRoot, bkyPath).split(path.sep).join('/');
+        throw new Error(`${rel}: symlinks are not allowed`);
+      }
       return {
         name,
         scmPath,
-        bkyPath: scmPath.replace(/\.scm$/i, '.bky'),
+        bkyPath,
         packageName: `${project.packagePrefix}.${name}`,
       };
     });

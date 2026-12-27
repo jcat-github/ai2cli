@@ -476,6 +476,58 @@ test('add-extension rejects archives missing a descriptor or runtime jar', (t) =
   assert.match(noJar.stderr, /classes\.jar or AndroidRuntime\.jar/);
 });
 
+test('add-extension stages extraction and preserves the previous extension on failure', (t) => {
+  const tmp = tempDir(t);
+  const project = copySampleProject(path.join(tmp, 'project'));
+  const goodAix = createSyntheticAix(path.join(tmp, 'good.aix'));
+  const added = runCli(['add-extension', goodAix, '--root', project]);
+  assert.equal(added.status, 0, added.stderr);
+
+  const targetDir = path.join(project, 'assets', 'external_comps', EXT_PACKAGE);
+  const marker = path.join(targetDir, 'marker.txt');
+  fs.writeFileSync(marker, 'keep-me');
+
+  // classes.jar and classes.jar/evil.txt cannot both be extracted: the second
+  // entry needs classes.jar to be a directory. This fails after earlier
+  // entries were written, so it exercises staging/rollback.
+  const baseEntries = readZip(fs.readFileSync(goodAix))
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => ({ name: entry.name, data: entry.data }));
+  const conflictAix = path.join(tmp, 'conflict.aix');
+  fs.writeFileSync(
+    conflictAix,
+    createZip([...baseEntries, { name: `${EXT_PACKAGE}/classes.jar/evil.txt`, data: 'evil' }])
+  );
+
+  const failed = runCli(['add-extension', conflictAix, '--root', project]);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /Failed to unpack extension archive/);
+  assert.equal(fs.readFileSync(marker, 'utf8'), 'keep-me');
+  assert.ok(fs.existsSync(path.join(targetDir, 'classes.jar')));
+  assert.deepEqual(
+    fs
+      .readdirSync(path.join(project, 'assets', 'external_comps'))
+      .filter((name) => name.startsWith('.')),
+    [],
+    'failed extraction must clean up staging/backup directories'
+  );
+
+  // A failed first install leaves no package directory behind.
+  const freshProject = copySampleProject(path.join(tmp, 'fresh-project'));
+  const freshFailed = runCli(['add-extension', conflictAix, '--root', freshProject]);
+  assert.notEqual(freshFailed.status, 0);
+  assert.equal(
+    fs.existsSync(path.join(freshProject, 'assets', 'external_comps', EXT_PACKAGE)),
+    false
+  );
+
+  // Retrying the valid archive still replaces the preserved extension.
+  const retried = runCli(['add-extension', goodAix, '--root', project]);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.equal(fs.existsSync(marker), false);
+  assert.ok(fs.existsSync(path.join(targetDir, 'components.json')));
+});
+
 test('preview CLI supports multi-screen switching, extension loading, and live Companion screen updates', async (t) => {
   const tmp = tempDir(t);
   const project = copySampleProject(path.join(tmp, 'project'));

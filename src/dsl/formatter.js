@@ -64,6 +64,19 @@ function commentText(node, level) {
     .join('\n');
 }
 
+function appendTrailingComments(text, comments, level) {
+  let result = text;
+  for (const comment of comments || []) {
+    const rendered = commentText(comment, level);
+    if (rendered.includes('\n')) {
+      result += `\n${rendered}`;
+    } else {
+      result += ` ${rendered.trim()}`;
+    }
+  }
+  return result;
+}
+
 class Formatter {
   formatModule(ast) {
     const order = this.moduleOrder(ast);
@@ -92,6 +105,9 @@ class Formatter {
         body = this.formatScreen(entry.node, 0);
       } else {
         body = this.formatDeclaration(entry.node, 0);
+      }
+      if (entry.node && Array.isArray(entry.node.trailingComments)) {
+        body = appendTrailingComments(body, entry.node.trailingComments, 0);
       }
       return [...comments, body].filter((line) => line !== '').join('\n');
     });
@@ -314,7 +330,11 @@ class Formatter {
       if (isComment(statement)) {
         lines.push(commentText(statement, level));
       } else {
-        lines.push(this.formatStatement(statement, level));
+        let text = this.formatStatement(statement, level);
+        if (Array.isArray(statement.trailingComments)) {
+          text = appendTrailingComments(text, statement.trailingComments, level);
+        }
+        lines.push(text);
       }
     }
     return lines.join('\n');
@@ -375,22 +395,40 @@ class Formatter {
   formatIf(node, level) {
     const pad = INDENT.repeat(level);
     const branches = node.branches || [];
-    let output = '';
-    for (let index = 0; index < branches.length; index++) {
-      const branch = branches[index];
-      const keyword = index === 0 ? 'if' : '} else if';
-      output += `${pad}${keyword} ${this.formatExpr(branch.cond)} {\n`;
-      const body = this.formatStatementList(branch.body || [], level + 1);
-      if (body) {
-        output += `${body}\n`;
-      }
+    if (branches.length === 0) {
+      return `${pad}if false {\n${pad}}`;
     }
-    if (node.elseBody) {
-      output += `${pad}} else {\n`;
-      const body = this.formatStatementList(node.elseBody, level + 1);
-      if (body) {
-        output += `${body}\n`;
+    const renderBody = (body) => {
+      const text = this.formatStatementList(body || [], level + 1);
+      return text ? `${text}\n` : '';
+    };
+    let output = `${pad}if ${this.formatExpr(branches[0].cond)} {\n`;
+    output += renderBody(branches[0].body);
+    for (let index = 1; index < branches.length; index++) {
+      const previous = branches[index - 1];
+      output += `${pad}}`;
+      const between = previous.betweenComments || [];
+      if (between.length > 0) {
+        output +=
+          `\n${between.map((comment) => commentText(comment, level)).join('\n')}` +
+          `\n${pad}else if ${this.formatExpr(branches[index].cond)} {\n`;
+      } else {
+        output += ` else if ${this.formatExpr(branches[index].cond)} {\n`;
       }
+      output += renderBody(branches[index].body);
+    }
+    const last = branches[branches.length - 1];
+    if (node.elseBody) {
+      output += `${pad}}`;
+      const between = last.betweenComments || [];
+      if (between.length > 0) {
+        output +=
+          `\n${between.map((comment) => commentText(comment, level)).join('\n')}` +
+          `\n${pad}else {\n`;
+      } else {
+        output += ' else {\n';
+      }
+      output += renderBody(node.elseBody);
     }
     output += `${pad}}`;
     return output;

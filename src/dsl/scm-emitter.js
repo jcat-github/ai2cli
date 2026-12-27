@@ -360,12 +360,15 @@ function emitScreenUi(screenDecl, context) {
   }
 
   for (const reference of pendingComponentRefs) {
+    const typeSuffix = reference.expectedTypeName
+      ? ` of type ${reference.expectedTypeName}`
+      : '';
     if (!reference.value) {
       fail(
         label,
         reference.line,
         reference.col,
-        `Property "${reference.propName}" on ${reference.ownerType} requires a component name of type ${reference.expectedTypeName}`
+        `Property "${reference.propName}" on ${reference.ownerType} requires a component name${typeSuffix}`
       );
     }
     const target = componentInfo.get(reference.value);
@@ -374,11 +377,16 @@ function emitScreenUi(screenDecl, context) {
         label,
         reference.line,
         reference.col,
-        `Property "${reference.propName}" on ${reference.ownerType} references unknown component "${reference.value}" (expected type ${reference.expectedTypeName})` +
+        `Property "${reference.propName}" on ${reference.ownerType} references unknown component "${reference.value}"${
+          reference.expectedTypeName ? ` (expected type ${reference.expectedTypeName})` : ''
+        }` +
           suggestionSuffix(reference.value, componentInfo.keys())
       );
     }
-    if (!componentTypeMatches(target.type, reference.expectedTypeName)) {
+    if (
+      reference.expectedTypeName &&
+      !componentTypeMatches(target.type, reference.expectedTypeName)
+    ) {
       fail(
         label,
         reference.line,

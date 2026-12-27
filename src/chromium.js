@@ -3,6 +3,8 @@
 const fs = require('fs');
 const { assertVendor, getScriptOrder } = require('./upstream');
 
+const DEFAULT_CHROMIUM_TIMEOUT_MS = 60000;
+
 function findChromiumExecutable() {
   const candidates = [
     process.env.AI2CLI_CHROME,
@@ -41,6 +43,8 @@ async function generateWithChromium({
   packageName,
   forRepl,
   externalComponents = [],
+  timeoutMs = DEFAULT_CHROMIUM_TIMEOUT_MS,
+  signal = null,
 }) {
   assertVendor();
   const executablePath = findChromiumExecutable();
@@ -55,22 +59,68 @@ async function generateWithChromium({
   } catch (err) {
     throw new Error(`playwright-core is not installed: ${err.message}`);
   }
-
-  const browser = await chromium.launch({
-    executablePath,
-    headless: true,
-    args: ['--no-sandbox', '--disable-dev-shm-usage'],
+  if (signal && signal.aborted) {
+    throw new Error('Chromium fallback was cancelled');
+  }
+  const effectiveTimeoutMs =
+    Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : DEFAULT_CHROMIUM_TIMEOUT_MS;
+  let browser = null;
+  let closing = null;
+  let cancelled = false;
+  let cancelReject = null;
+  const cancelPromise = new Promise((_, reject) => {
+    cancelReject = reject;
   });
-  try {
-    const page = await browser.newPage();
-    await page.setContent(
-      '<!doctype html><html><body><div id="blocklyDiv" style="width:1024px;height:768px"></div></body></html>'
-    );
-    for (const file of getScriptOrder()) {
-      await page.addScriptTag({ path: file });
+  const cancel = (message) => {
+    if (cancelled) {
+      return;
     }
-    const result = await page.evaluate(
-      ({ formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }) => {
+    cancelled = true;
+    cancelReject(new Error(message));
+  };
+  const timer = setTimeout(
+    () => cancel(`Chromium fallback timed out after ${effectiveTimeoutMs}ms`),
+    effectiveTimeoutMs
+  );
+  if (typeof timer.unref === 'function') {
+    timer.unref();
+  }
+  const onAbort = () => cancel('Chromium fallback was cancelled');
+  if (signal) {
+    signal.addEventListener('abort', onAbort, { once: true });
+  }
+  const closeBrowser = () => {
+    if (!browser) {
+      return Promise.resolve();
+    }
+    if (!closing) {
+      closing = Promise.resolve()
+        .then(() => browser.close())
+        .catch(() => {});
+    }
+    return closing;
+  };
+  const work = (async () => {
+    browser = await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      timeout: effectiveTimeoutMs,
+    });
+    if (cancelled) {
+      await closeBrowser();
+      return undefined;
+    }
+    try {
+      const page = await browser.newPage();
+      await page.setContent(
+        '<!doctype html><html><body><div id="blocklyDiv" style="width:1024px;height:768px"></div></body></html>'
+      );
+      for (const file of getScriptOrder()) {
+        await page.addScriptTag({ path: file });
+      }
+      const result = await page.evaluate(
+        ({ formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }) => {
         if (typeof window.FieldColour === 'function') {
           window.Blockly.FieldColour = window.FieldColour;
         } else if (typeof window.registerFieldColour === 'function') {
@@ -172,16 +222,37 @@ async function generateWithChromium({
           topLevelBlockCount: ws.getTopBlocks(false).length,
           hasEvents: allBlocks.some((block) => block.type === 'component_event'),
         };
-      },
-      { formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }
-    );
-    if (typeof result.code !== 'string') {
-      throw new Error('AI.Yail.getFormYail did not return a string');
+        },
+        { formName, formJsonText, formObject, bkyXml, packageName, forRepl, externalComponents }
+      );
+      if (typeof result.code !== 'string') {
+        throw new Error('AI.Yail.getFormYail did not return a string');
+      }
+      return { ...result, runtime: 'chromium', executablePath };
+    } finally {
+      await closeBrowser();
     }
-    return { ...result, runtime: 'chromium', executablePath };
+  })();
+  try {
+    const result = await Promise.race([work, cancelPromise]);
+    if (!result) {
+      throw new Error('Chromium fallback was cancelled');
+    }
+    return result;
+  } catch (err) {
+    cancelled = true;
+    await closeBrowser();
+    throw err;
   } finally {
-    await browser.close();
+    clearTimeout(timer);
+    if (signal) {
+      signal.removeEventListener('abort', onAbort);
+    }
   }
 }
 
-module.exports = { findChromiumExecutable, generateWithChromium };
+module.exports = {
+  findChromiumExecutable,
+  generateWithChromium,
+  DEFAULT_CHROMIUM_TIMEOUT_MS,
+};

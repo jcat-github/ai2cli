@@ -88,6 +88,34 @@ function scmPropertyMeta(descriptor, propName) {
   return { designerProp, blockProp };
 }
 
+const COMPONENT_TYPE_NAME_RE = /^[A-Z][A-Za-z0-9_]*$/;
+
+// Identify properties that hold a component reference. Most designer metadata
+// spells this as `component:<FQCN>`, but legacy metadata also uses bare
+// component type names (for example BluetoothClient) or custom editor types
+// (for example chart_data_source) with a block property of type "component".
+function componentReferenceInfo(descriptor, propName) {
+  const meta = scmPropertyMeta(descriptor, propName);
+  const editorType = meta.designerProp && meta.designerProp.editorType;
+  const blockType = meta.blockProp && meta.blockProp.type;
+  const isComponent =
+    (typeof editorType === 'string' && editorType.startsWith('component:')) ||
+    blockType === 'component';
+  if (!isComponent) {
+    return { isComponent: false, expectedTypeName: null };
+  }
+  let expectedTypeName = null;
+  if (typeof editorType === 'string' && editorType.startsWith('component:')) {
+    expectedTypeName = editorType.slice('component:'.length).split('.').pop() || null;
+  } else if (
+    typeof editorType === 'string' &&
+    COMPONENT_TYPE_NAME_RE.test(editorType)
+  ) {
+    expectedTypeName = editorType;
+  }
+  return { isComponent: true, expectedTypeName };
+}
+
 function propertyFail(descriptor, propName, label, line, col, message) {
   const owner = descriptor.name || descriptor.type || 'component';
   fail(label, line, col, `Property "${propName}" on ${owner}: ${message}`);
@@ -220,9 +248,9 @@ function scmPropertyValue(value, descriptor, propName, label, line, col, context
   const meta = scmPropertyMeta(descriptor, propName);
   const editorType = meta.designerProp && meta.designerProp.editorType;
   const blockType = meta.blockProp && meta.blockProp.type;
+  const componentRef = componentReferenceInfo(descriptor, propName);
 
-  if (editorType && editorType.startsWith('component:')) {
-    const fqcn = editorType.slice('component:'.length);
+  if (componentRef.isComponent) {
     if (value.kind !== 'string') {
       propertyFail(
         descriptor,
@@ -233,10 +261,9 @@ function scmPropertyValue(value, descriptor, propName, label, line, col, context
         `expected a component name string, found ${value.kind}`
       );
     }
-    const expectedTypeName = fqcn.split('.').pop();
     if (typeof context.onComponentReference === 'function') {
       context.onComponentReference({
-        expectedTypeName,
+        expectedTypeName: componentRef.expectedTypeName,
         value: value.value,
         propName,
       });
@@ -334,6 +361,7 @@ module.exports = {
   convertColorHex,
   isColorProperty,
   scmPropertyMeta,
+  componentReferenceInfo,
   scmPropertyValue,
   createUuidFactory,
 };

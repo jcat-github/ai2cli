@@ -592,8 +592,29 @@ function addAsset(options = {}) {
     if (!existingTargetStat.isFile()) {
       throw new Error(`Asset target exists and is not a regular file: ${targetPath}`);
     }
+    if (options.force !== true) {
+      throw new Error(
+        `Asset already exists: ${targetPath}. Pass --force to overwrite it.`
+      );
+    }
   }
-  fs.copyFileSync(sourcePath, targetPath);
+  // Copy into a sibling temp file, then atomically rename over the target so
+  // an interrupted copy never leaves a truncated/partial asset behind.
+  const tempPath = path.join(
+    assetsDir,
+    `.ai2cli-add-asset-${process.pid}-${crypto.randomBytes(6).toString('hex')}.tmp`
+  );
+  try {
+    fs.copyFileSync(sourcePath, tempPath);
+    fs.renameSync(tempPath, targetPath);
+  } catch (err) {
+    try {
+      fs.rmSync(tempPath, { force: true });
+    } catch (_) {
+      // Best-effort cleanup of the temp file.
+    }
+    throw err;
+  }
   return {
     projectDir: project.projectRoot,
     assetsDir,

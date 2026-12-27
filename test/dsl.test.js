@@ -7,7 +7,7 @@ const os = require('os');
 const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseScm } = require('../src/scm');
-const { compileTarget } = require('../src/dsl');
+const { compileTarget, tokenize } = require('../src/dsl');
 const { loadScaffoldMetadata } = require('../src/scaffold');
 const { preflightBkyXml, MUTATION_REQUIRED_BLOCKS } = require('../src/harness');
 const { readZip } = require('../src/zip');
@@ -2386,7 +2386,7 @@ when Screen1.Initialize {
     const result = await compileTarget(dir);
     assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
     const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
-    assert.ok(bky.includes('ok\t\n\r'));
+    assert.ok(bky.includes('ok\t\n&#13;'));
   }
 });
 
@@ -2928,5 +2928,464 @@ ${item.source}
       },
       item.label
     );
+  }
+});
+
+test('lexer rejects unknown string escapes and preserves documented escapes', () => {
+  const invalid = [
+    [String.raw`"C:\Users\name"`, 'U'],
+    [String.raw`"a\qb"`, 'q'],
+    [String.raw`"lib\helper.ai2"`, 'h'],
+  ];
+  for (const [source, escaped] of invalid) {
+    assert.throws(
+      () => tokenize(source, 'escape.ai2'),
+      (err) => {
+        assert.equal(err.name, 'DslError');
+        assert.match(err.message, /escape\.ai2:1:\d+/);
+        assert.ok(
+          err.message.includes(`Unsupported escape sequence "\\${escaped}"`),
+          err.message
+        );
+        return true;
+      },
+      source
+    );
+  }
+  const tokens = tokenize(
+    String.raw`"a\n\r\t\\\"\'\u0041"`,
+    'escape.ai2'
+  );
+  assert.equal(tokens[0].type, 'STRING');
+  assert.equal(tokens[0].value, 'a\n\r\t\\"\'A');
+  assert.throws(
+    () => tokenize(String.raw`"\0"`, 'escape.ai2'),
+    /Invalid XML character U\+0000 in string literal/
+  );
+});
+
+test('rejects wrong literal and expression types in logic property assignments', async (t) => {
+  const cases = [
+    {
+      label: 'number to boolean',
+      body: 'L.Visible = 1',
+      pattern: /Property "Visible" expects a boolean value.*received number/,
+    },
+    {
+      label: 'boolean to number',
+      body: 'L.FontSize = true',
+      pattern: /Property "FontSize" expects a numeric value.*received boolean/,
+    },
+    {
+      label: 'boolean to text',
+      body: 'L.Text = true',
+      pattern: /Property "Text" expects a text value.*received boolean/,
+    },
+    {
+      label: 'boolean to color',
+      body: 'L.TextColor = true',
+      pattern: /Property "TextColor" expects a color value.*boolean/,
+    },
+    {
+      label: 'boolean to dimension',
+      body: 'L.Width = true',
+      pattern: /Property "Width" expects a numeric value.*received boolean/,
+    },
+    {
+      label: 'boolean expression to number',
+      body: 'L.FontSize = "1" == "1"',
+      pattern: /Property "FontSize" expects a numeric value.*received boolean/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "L", Text: "x")
+}
+when Screen1.Initialize {
+  ${item.body}
+}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /Screen1\.ai2:\d+:\d+/, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('validates component-typed UI and logic properties without component: editor types', async (t) => {
+  {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Ev3Motors(Name: "Motors", BluetoothClient: "BT")
+  BluetoothClient(Name: "BT")
+  TinyDB(Name: "DB")
+  Label(Name: "L", Text: "x")
+  Chart(Name: "Chart1") {
+    ChartData2D(Name: "Data1", Source: "DB")
+  }
+}
+when Screen1.Initialize {
+  Motors.BluetoothClient = BT
+  Motors.BluetoothClient = "BT"
+}
+`
+    );
+    const result = await compileTarget(dir);
+    assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+    const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+    assert.match(
+      bky,
+      /component_type="BluetoothClient"[\s\S]*?instance_name="BT"/
+    );
+    assert.match(
+      bky,
+      /<block type="component_component_block"[\s\S]*?instance_name="BT"/
+    );
+  }
+
+  const invalidCases = [
+    {
+      label: 'UI legacy component property wrong type',
+      source: `
+screen Screen1() {
+  Ev3Motors(Name: "Motors", BluetoothClient: "L")
+  Label(Name: "L", Text: "x")
+}
+`,
+      pattern:
+        /Property "BluetoothClient" on Ev3Motors must reference a component of type BluetoothClient, but "L" is type Label/,
+    },
+    {
+      label: 'UI legacy component property unknown',
+      source: `
+screen Screen1() {
+  Ev3Motors(Name: "Motors", BluetoothClient: "Nope")
+}
+`,
+      pattern: /Property "BluetoothClient" on Ev3Motors references unknown component "Nope"/,
+    },
+    {
+      label: 'UI chart data source unknown',
+      source: `
+screen Screen1() {
+  TinyDB(Name: "DB")
+  Chart(Name: "Chart1") {
+    ChartData2D(Name: "Data1", Source: "Nope")
+  }
+}
+`,
+      pattern: /Property "Source" on ChartData2D references unknown component "Nope"/,
+    },
+    {
+      label: 'logic legacy component property wrong type',
+      source: `
+screen Screen1() {
+  Ev3Motors(Name: "Motors")
+  BluetoothClient(Name: "BT")
+  Label(Name: "L", Text: "x")
+}
+when Screen1.Initialize {
+  Motors.BluetoothClient = L
+}
+`,
+      pattern:
+        /Property "BluetoothClient" on Ev3Motors must reference a component of type BluetoothClient, but "L" is type Label/,
+    },
+    {
+      label: 'logic legacy component property unknown string',
+      source: `
+screen Screen1() {
+  Ev3Motors(Name: "Motors")
+  BluetoothClient(Name: "BT")
+}
+when Screen1.Initialize {
+  Motors.BluetoothClient = "Nope"
+}
+`,
+      pattern: /Property "BluetoothClient" on Ev3Motors references unknown component "Nope"/,
+    },
+    {
+      label: 'logic legacy component property non-component expression',
+      source: `
+screen Screen1() {
+  Ev3Motors(Name: "Motors")
+  BluetoothClient(Name: "BT")
+}
+when Screen1.Initialize {
+  Motors.BluetoothClient = 1
+}
+`,
+      pattern: /Property "BluetoothClient" on Ev3Motors expects a component reference.*received number/,
+    },
+  ];
+  for (const item of invalidCases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(screenDir, 'Screen1.ai2', item.source);
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('emitted .bky preserves CR, LF, and tab in fields and mutation attributes', async (t) => {
+  const { JSDOM } = require('jsdom');
+  const { dir, screenDir } = makeProject(t);
+  writeFile(
+    screenDir,
+    'Screen1.ai2',
+    `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+}
+var stored = obfuscatedText("line1\\rline2\\nline3\\ttab", "conf\\t\\r\\nounder")
+when Screen1.Initialize {
+  L.Text = "field\\r\\n\\ttab"
+}
+`
+  );
+  const result = await compileTarget(dir);
+  assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+  const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+  assert.ok(bky.includes('&#13;'));
+  assert.ok(bky.includes('&#9;'));
+  assert.ok(bky.includes('&#10;'));
+
+  const dom = new JSDOM(bky, { contentType: 'text/xml' });
+  const doc = dom.window.document;
+  const field = doc.querySelector(
+    'block[type="obfuscated_text"] > field[name="TEXT"]'
+  );
+  assert.ok(field, 'missing obfuscated_text TEXT field');
+  assert.equal(field.textContent, 'line1\rline2\nline3\ttab');
+  const mutation = field.parentElement.querySelector('mutation');
+  assert.ok(mutation, 'missing obfuscated_text mutation');
+  assert.equal(mutation.getAttribute('confounder'), 'conf\t\r\nounder');
+  const textFields = [...doc.querySelectorAll('block[type="text"] > field[name="TEXT"]')];
+  assert.ok(
+    textFields.some((item) => item.textContent === 'field\r\n\ttab'),
+    'plain text field did not survive XML parsing'
+  );
+});
+
+test('rejects reserved event aliases and loop variables', async (t) => {
+  const cases = [
+    {
+      label: 'event alias keyword',
+      source: 'when W.GotText(if, code, type, content) { L.Text = "x" }',
+      pattern: /Local variable name "if" is reserved/,
+    },
+    {
+      label: 'event alias builtin',
+      source: 'when W.GotText(url, code, responseType, join) { L.Text = "x" }',
+      pattern: /Local variable name "join" is reserved/,
+    },
+    {
+      label: 'for-each keyword',
+      source:
+        'when Screen1.Initialize { for each if in [1, 2] { L.Text = join(if) } }',
+      pattern: /Local variable name "if" is reserved/,
+    },
+    {
+      label: 'for-each builtin',
+      source:
+        'when Screen1.Initialize { for each length in [1, 2] { L.Text = join(length) } }',
+      pattern: /Local variable name "length" is reserved/,
+    },
+    {
+      label: 'for-each-dict value keyword',
+      source:
+        'when Screen1.Initialize { for each k, if in dict{"a": 1} { L.Text = join(k, if) } }',
+      pattern: /Local variable name "if" is reserved/,
+    },
+    {
+      label: 'for-range keyword',
+      source:
+        'when Screen1.Initialize { for if from 1 to 2 { L.Text = join(if) } }',
+      pattern: /Local variable name "if" is reserved/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() {
+  Label(Name: "L", Text: "")
+  Web(Name: "W")
+}
+${item.source}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /Screen1\.ai2:\d+:\d+/, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+});
+
+test('type inference covers CSV aliases and indexing', async (t) => {
+  const invalid = [
+    {
+      label: 'toCsvRow return type',
+      body: 'var row: number = toCsvRow([1, 2])',
+      pattern: /Global "row" initializer expected type number, received text/,
+    },
+    {
+      label: 'toCsvTable return type',
+      body: 'var table: number = toCsvTable([[1, 2]])',
+      pattern: /Global "table" initializer expected type number, received text/,
+    },
+    {
+      label: 'fromCsvRow return type',
+      body: 'var row: text = fromCsvRow("a,b")',
+      pattern: /Global "row" initializer expected type text, received list/,
+    },
+    {
+      label: 'fromCsvTable return type',
+      body: 'var table: text = fromCsvTable("a,b")',
+      pattern: /Global "table" initializer expected type text, received list/,
+    },
+    {
+      label: 'text index return type',
+      body: 'var ch: number = "abc"[1]',
+      pattern: /Global "ch" initializer expected type number, received text/,
+    },
+  ];
+  for (const item of invalid) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "") }
+${item.body}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        return true;
+      },
+      item.label
+    );
+  }
+  {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "") }
+var ch: text = "abc"[1]
+var item: number = [1, 2][1]
+when Screen1.Initialize {
+  L.Text = join(ch, item)
+}
+`
+    );
+    const result = await compileTarget(dir);
+    assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
+    const bky = fs.readFileSync(path.join(screenDir, 'Screen1.bky'), 'utf8');
+    assert.match(bky, /type="text_segment"/);
+    assert.match(bky, /type="lists_select_item"/);
+  }
+});
+
+test('rejects malformed statement and top-level raw_xml before writing output', async (t) => {
+  const cases = [
+    {
+      label: 'statement non-block root',
+      declaration: `
+when Screen1.Initialize {
+  raw_xml """<field name="X">oops</field>"""
+}
+`,
+      pattern: /raw_xml must be a single well-formed <block> root element.*found <field>/,
+    },
+    {
+      label: 'top-level non-block root',
+      declaration: 'raw_xml """<not-a-block/>"""\n',
+      pattern: /raw_xml must be a single well-formed <block> root element.*found <not-a-block>/,
+    },
+    {
+      label: 'statement mismatched tags',
+      declaration: `
+when Screen1.Initialize {
+  raw_xml """<block type="math_number"><field name="NUM">1</block>"""
+}
+`,
+      pattern: /raw_xml must be a single well-formed <block> root element.*mismatched closing tag/,
+    },
+    {
+      label: 'top-level multiple roots',
+      declaration:
+        'raw_xml """<block type="math_number"/><block type="text"/>"""\n',
+      pattern: /raw_xml must be a single well-formed <block> root element.*multiple root elements/,
+    },
+  ];
+  for (const item of cases) {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "") }
+${item.declaration}
+`
+    );
+    await assert.rejects(
+      () => compileTarget(dir),
+      (err) => {
+        assert.match(err.message, item.pattern, item.label);
+        assert.match(err.message, /Screen1\.ai2:\d+:\d+/, item.label);
+        return true;
+      },
+      item.label
+    );
+    assert.equal(fs.existsSync(path.join(screenDir, 'Screen1.scm')), false, item.label);
+    assert.equal(fs.existsSync(path.join(screenDir, 'Screen1.bky')), false, item.label);
+  }
+  {
+    const { dir, screenDir } = makeProject(t);
+    writeFile(
+      screenDir,
+      'Screen1.ai2',
+      `
+screen Screen1() { Label(Name: "L", Text: "") }
+to rawValue() -> raw_xml """<block type="math_number"><field name="NUM">7</field></block>"""
+when Screen1.Initialize {
+  L.Text = join(rawValue())
+}
+`
+    );
+    const result = await compileTarget(dir);
+    assert.equal(result.ok, true, JSON.stringify(result.validation.errors));
   }
 });

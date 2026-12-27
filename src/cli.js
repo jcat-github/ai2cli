@@ -52,6 +52,14 @@ function usage() {
     '  - a project directory (searched under src/ for <screen>.scm)',
     '  - a screen name such as Screen1 (searched under the current directory)',
     '',
+    'Symlink policy:',
+    '  Read-only commands (tree, validate, lint) and generate-yail resolve an explicit',
+    '  target (.scm/.ai2 file or project directory) through symlinks to its real path,',
+    '  deriving sibling .bky/.yail files from that real path. Symlinks encountered while',
+    '  scanning a project source/assets tree are still rejected. Write commands',
+    '  (init, add-screen, add-asset, add-extension, compile, fmt) reject symlinked',
+    '  project roots or source/asset targets.',
+    '',
     'Options:',
     '  --screen <name>     Screen name used for directory/name targets, or tree filter (default: Screen1)',
     '  --root <dir>        Project directory to search for a screen name, or',
@@ -62,6 +70,7 @@ function usage() {
     '  --ya-version <n>    Target App Inventor YaVersion for generated .scm files',
     '                      (default: 239, matching hosted App Inventor)',
     '  --name <name>       AppName for init, or target filename for add-asset',
+    '  --force             add-asset: overwrite an existing regular-file asset',
     '  --out <path>        Output path: .yail for generate-yail (default: sibling .yail);',
     '                      .aia for export (default: <project-dir>.aia); extracted project',
     '                      directory for import (required)',
@@ -100,6 +109,8 @@ function usage() {
     '  --dsl               Describe only: show .ai2-oriented usage without .bky snippets',
     '  --no-snippets       Describe only: omit .bky mutation snippets',
     '  --quiet             Validate/lint only: suppress success output, keep diagnostics',
+    '  --                  End of options; remaining arguments are positional',
+    '  --name=value        Long options may also be written with an = value',
     '',
     'Preview options:',
     '  --port <n>          Loopback/LAN HTTP port for the preview bridge (default: 8000)',
@@ -149,6 +160,7 @@ Copy an asset safely under the project's assets/ directory.
 Options:
   --root <dir>        Project directory (required)
   --name <name>       Target asset filename
+  --force             Overwrite an existing regular-file asset (refused by default)
   -h, --help          Show this help`,
   'add-extension': `Usage: ai2cli add-extension <file.aix> --root <project>
 
@@ -358,42 +370,76 @@ function parseArgs(argv) {
     noSnippets: false,
     quiet: false,
     check: false,
+    force: false,
   };
   const positional = [];
   let apkFlag = false;
   let aabFlag = false;
-  const need = (name, value) => {
-    if (value === undefined || value.startsWith('-')) {
+  let index = 0;
+  const isOptionToken = (token) =>
+    token === '--' || token.startsWith('--') || token === '-h' || token === '-V';
+  const take = (name, inline) => {
+    if (inline !== undefined) {
+      if (inline === '') {
+        throw new Error(`Option ${name} requires a value`);
+      }
+      return inline;
+    }
+    const next = argv[++index];
+    // Separate dash-prefixed values are accepted when they cannot be another
+    // known option (for example "-1" or "-x.yail"); use --name=value for
+    // values that would otherwise look like an option.
+    if (next === undefined || isOptionToken(next)) {
       throw new Error(`Option ${name} requires a value`);
     }
-    return value;
+    return next;
   };
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    switch (arg) {
+  const noValue = (name, inline) => {
+    if (inline !== undefined) {
+      throw new Error(`Option ${name} does not take a value`);
+    }
+  };
+  for (; index < argv.length; index++) {
+    const arg = argv[index];
+    if (arg === '--') {
+      positional.push(...argv.slice(index + 1));
+      break;
+    }
+    let name = arg;
+    let inline;
+    if (arg.startsWith('--')) {
+      const eq = arg.indexOf('=');
+      if (eq !== -1) {
+        name = arg.slice(0, eq);
+        inline = arg.slice(eq + 1);
+      }
+    }
+    switch (name) {
       case '-h':
       case '--help':
+        noValue(name, inline);
         opts.help = true;
         break;
       case '-V':
       case '--version':
+        noValue(name, inline);
         opts.version = true;
         break;
       case '--screen':
-        opts.screen = need(arg, argv[++i]);
+        opts.screen = take(name, inline);
         opts.screenExplicit = true;
         break;
       case '--root':
-        opts.root = need(arg, argv[++i]);
+        opts.root = take(name, inline);
         break;
       case '--bky':
-        opts.bky = need(arg, argv[++i]);
+        opts.bky = take(name, inline);
         break;
       case '--package':
-        opts.packageName = need(arg, argv[++i]);
+        opts.packageName = take(name, inline);
         break;
       case '--ya-version': {
-        const raw = need(arg, argv[++i]);
+        const raw = take(name, inline);
         if (!/^\d+$/.test(raw) || Number(raw) <= 0) {
           throw new Error(`Invalid --ya-version value: ${raw}`);
         }
@@ -401,18 +447,25 @@ function parseArgs(argv) {
         break;
       }
       case '--name':
-        opts.name = need(arg, argv[++i]);
+        opts.name = take(name, inline);
+        break;
+      case '--force':
+        noValue(name, inline);
+        opts.force = true;
         break;
       case '--out':
-        opts.out = need(arg, argv[++i]);
+        opts.out = take(name, inline);
         break;
       case '--no-yail':
+        noValue(name, inline);
         opts.includeYail = false;
         break;
       case '--aia':
+        noValue(name, inline);
         opts.aia = true;
         break;
       case '--apk':
+        noValue(name, inline);
         if (aabFlag) {
           throw new Error('Options --apk and --aab cannot be used together');
         }
@@ -420,6 +473,7 @@ function parseArgs(argv) {
         opts.buildExt = 'apk';
         break;
       case '--aab':
+        noValue(name, inline);
         if (apkFlag) {
           throw new Error('Options --apk and --aab cannot be used together');
         }
@@ -427,64 +481,70 @@ function parseArgs(argv) {
         opts.buildExt = 'aab';
         break;
       case '--dex-cache':
-        opts.dexCacheDir = need(arg, argv[++i]);
+        opts.dexCacheDir = take(name, inline);
         break;
       case '--keystore':
-        opts.keystore = need(arg, argv[++i]);
+        opts.keystore = take(name, inline);
         break;
       case '--toolchain':
-        opts.toolchain = need(arg, argv[++i]);
+        opts.toolchain = take(name, inline);
         break;
       case '--sdk':
-        opts.sdk = need(arg, argv[++i]);
+        opts.sdk = take(name, inline);
         break;
       case '--from':
-        opts.from = need(arg, argv[++i]);
+        opts.from = take(name, inline);
         break;
       case '--dir':
-        opts.cacheDir = need(arg, argv[++i]);
+        opts.cacheDir = take(name, inline);
         break;
       case '--variant':
-        opts.variant = need(arg, argv[++i]);
+        opts.variant = take(name, inline);
         break;
       case '--accept-android-sdk-license':
+        noValue(name, inline);
         opts.acceptSdkLicense = true;
         break;
       case '--sdkmanager':
-        opts.sdkmanager = need(arg, argv[++i]);
+        opts.sdkmanager = take(name, inline);
         break;
       case '--release-metadata':
-        opts.releaseMetadata = need(arg, argv[++i]);
+        opts.releaseMetadata = take(name, inline);
         break;
       case '--java':
-        opts.java = need(arg, argv[++i]);
+        opts.java = take(name, inline);
         break;
       case '--ant':
-        opts.ant = need(arg, argv[++i]);
+        opts.ant = take(name, inline);
         break;
       case '--user-name':
-        opts.userName = need(arg, argv[++i]);
+        opts.userName = take(name, inline);
         break;
       case '--runtime':
-        opts.runtime = need(arg, argv[++i]);
+        opts.runtime = take(name, inline);
         break;
       case '--repl':
+        noValue(name, inline);
         opts.forRepl = true;
         break;
       case '--verbose':
+        noValue(name, inline);
         opts.verbose = true;
         break;
       case '--strict':
+        noValue(name, inline);
         opts.strict = true;
         break;
       case '--json':
+        noValue(name, inline);
         opts.json = true;
         break;
       case '--summary':
+        noValue(name, inline);
         opts.summary = true;
         break;
       case '--depth': {
-        const raw = need(arg, argv[++i]);
+        const raw = take(name, inline);
         const value = Number(raw);
         if (!Number.isInteger(value) || value < 0) {
           throw new Error(`Invalid --depth value: ${raw}`);
@@ -493,22 +553,27 @@ function parseArgs(argv) {
         break;
       }
       case '--no-props':
+        noValue(name, inline);
         opts.noProps = true;
         break;
       case '--dsl':
+        noValue(name, inline);
         opts.dsl = true;
         break;
       case '--no-snippets':
+        noValue(name, inline);
         opts.noSnippets = true;
         break;
       case '--quiet':
+        noValue(name, inline);
         opts.quiet = true;
         break;
       case '--check':
+        noValue(name, inline);
         opts.check = true;
         break;
       case '--port': {
-        const value = Number(need(arg, argv[++i]));
+        const value = Number(take(name, inline));
         if (!Number.isInteger(value) || value < 0 || value > 65535) {
           throw new Error(`Invalid --port value: ${value}`);
         }
@@ -516,27 +581,31 @@ function parseArgs(argv) {
         break;
       }
       case '--lan':
+        noValue(name, inline);
         opts.lan = true;
         break;
       case '--code':
-        opts.sessionCode = need(arg, argv[++i]);
+        opts.sessionCode = take(name, inline);
         break;
       case '--usb':
+        noValue(name, inline);
         opts.usb = true;
         break;
       case '--device':
-        opts.device = need(arg, argv[++i]);
+        opts.device = take(name, inline);
         break;
       case '--adb':
-        opts.adb = need(arg, argv[++i]);
+        opts.adb = take(name, inline);
         break;
       case '--companion-url':
-        opts.companionUrl = need(arg, argv[++i]);
+        opts.companionUrl = take(name, inline);
         break;
       case '--no-watch':
+        noValue(name, inline);
         opts.watch = false;
         break;
       case '--no-push':
+        noValue(name, inline);
         opts.push = false;
         break;
       default:
@@ -551,10 +620,7 @@ function parseArgs(argv) {
   return { positional, opts };
 }
 
-function walkForFile(dir, filename, depth = 0) {
-  if (depth > 12) {
-    return [];
-  }
+function walkForFile(dir, filename) {
   let entries;
   try {
     entries = fs.readdirSync(dir, { withFileTypes: true });
@@ -567,7 +633,7 @@ function walkForFile(dir, filename, depth = 0) {
       if (SKIP_DIRS.has(entry.name)) {
         continue;
       }
-      matches.push(...walkForFile(path.join(dir, entry.name), filename, depth + 1));
+      matches.push(...walkForFile(path.join(dir, entry.name), filename));
     } else if (entry.isFile() && entry.name === filename) {
       matches.push(path.join(dir, entry.name));
     }
@@ -607,7 +673,9 @@ function resolveInDirectory(root, screen) {
 function resolveTarget(target, opts) {
   if (!target) {
     if (opts.root) {
-      const found = resolveInDirectory(path.resolve(opts.root), opts.screen);
+      const root = path.resolve(opts.root);
+      const realRoot = fs.existsSync(root) ? fs.realpathSync(root) : root;
+      const found = resolveInDirectory(realRoot, opts.screen);
       if (found) return found;
       throw new Error(`No ${opts.screen}.scm found under ${path.resolve(opts.root)}`);
     }
@@ -617,18 +685,26 @@ function resolveTarget(target, opts) {
   if (fs.existsSync(absolute)) {
     const stat = fs.statSync(absolute);
     if (stat.isDirectory()) {
-      const found = resolveInDirectory(absolute, opts.screen);
+      const realRoot = fs.realpathSync(absolute);
+      const found = resolveInDirectory(realRoot, opts.screen);
       if (!found) {
         throw new Error(`No ${opts.screen}.scm found under ${absolute}`);
       }
       return found;
     }
-    return { scmPath: absolute };
+    // Explicit file targets are resolved through symlinks so sibling .bky
+    // and .yail files come from the real target's directory (read-only
+    // commands follow explicit symlinked targets; project scans reject
+    // symlinks found inside source/assets trees).
+    return { scmPath: fs.realpathSync(absolute) };
   }
   // Convenience: "generate-yail Screen1" resolves the screen name under the
   // current directory (or --root).
   if (/^[A-Za-z_][A-Za-z0-9_]*$/.test(target) && !target.includes(path.sep)) {
-    const root = opts.root ? path.resolve(opts.root) : process.cwd();
+    const requestedRoot = opts.root ? path.resolve(opts.root) : process.cwd();
+    const root = fs.existsSync(requestedRoot)
+      ? fs.realpathSync(requestedRoot)
+      : requestedRoot;
     const found = resolveInDirectory(root, target);
     if (found) {
       return found;
@@ -639,7 +715,7 @@ function resolveTarget(target, opts) {
 
 function findProjectProperties(scmPath) {
   let dir = path.dirname(scmPath);
-  for (let i = 0; i < 10; i++) {
+  for (;;) {
     for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
       const candidate = path.join(dir, rel);
       if (fs.existsSync(candidate)) {
@@ -657,7 +733,7 @@ function findProjectProperties(scmPath) {
 
 function findProjectPropertiesFromDir(startDir) {
   let dir = path.resolve(startDir);
-  for (let i = 0; i < 12; i++) {
+  for (;;) {
     for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
       const candidate = path.join(dir, rel);
       try {
@@ -705,7 +781,7 @@ function resolveAssetsDir(scmPath, propertiesFile) {
     return path.resolve(path.dirname(propertiesFile), '..', 'assets');
   }
   let dir = path.dirname(scmPath);
-  for (let i = 0; i < 12; i++) {
+  for (;;) {
     const candidate = path.join(dir, 'assets');
     if (fs.existsSync(candidate) && fs.statSync(candidate).isDirectory()) {
       return candidate;
@@ -922,6 +998,7 @@ function runAddAsset(file, opts) {
     root: opts.root,
     file,
     name: opts.name,
+    force: opts.force === true,
   });
   console.log(`Added asset ${result.name} to ${result.targetPath}`);
   console.log(`  bytes: ${result.bytes}`);

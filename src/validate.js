@@ -36,6 +36,26 @@ function displayPath(root, file) {
   return toPosix(rel);
 }
 
+// True when a screen's .ai2 source (with optional Screen.<module>.ai2
+// companions) exists beside a generated .scm/.bky pair.
+function hasAi2ForScreen(dir, screenName) {
+  let entries;
+  try {
+    entries = fs.readdirSync(dir, { withFileTypes: true });
+  } catch (_) {
+    return false;
+  }
+  const mainName = `${screenName}.ai2`;
+  const prefix = `${screenName}.`;
+  return entries.some(
+    (entry) =>
+      entry.isFile() &&
+      entry.name.endsWith('.ai2') &&
+      (entry.name === mainName ||
+        (entry.name.startsWith(prefix) && entry.name.length > prefix.length + 4))
+  );
+}
+
 function findPropertiesInDir(dir) {
   for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
     const candidate = path.join(dir, rel);
@@ -52,7 +72,7 @@ function findPropertiesInDir(dir) {
 
 function findPropertiesUpward(startDir) {
   let dir = path.resolve(startDir);
-  for (let i = 0; i < 12; i++) {
+  for (;;) {
     const found = findPropertiesInDir(dir);
     if (found) {
       return found;
@@ -334,10 +354,13 @@ async function validateProject(options = {}) {
   if (!targetArg) {
     throw new Error('Missing validation target: provide a project directory or .scm file');
   }
-  const target = path.resolve(targetArg);
-  if (!fs.existsSync(target)) {
+  const targetInput = path.resolve(targetArg);
+  if (!fs.existsSync(targetInput)) {
     throw new Error(`Target not found: ${targetArg}`);
   }
+  // Explicit targets follow symlinks to their real path; symlinks discovered
+  // inside a scanned project source tree are still reported as errors.
+  const target = fs.realpathSync(targetInput);
   const targetStat = fs.statSync(target);
   let scope;
   let propertiesPath = null;
@@ -398,22 +421,55 @@ async function validateProject(options = {}) {
     if (propsInfo && propsInfo.sourceSafe) {
       const walk = walkRegularFiles(propsInfo.sourceDir, projectRoot);
       errors.push(...walk.errors);
+      const ai2Files = [];
       for (const file of walk.files) {
-        if (/\.scm$/i.test(file.path)) {
+        if (/\.ai2$/i.test(file.path)) {
+          ai2Files.push(file.path);
+        } else if (/\.scm$/i.test(file.path)) {
           const name = path.basename(file.path, path.extname(file.path));
+          allScmRelatives.add(file.relativeToRoot);
+          if (hasAi2ForScreen(path.dirname(file.path), name)) {
+            // Generated sibling: .ai2 is the source when present.
+            continue;
+          }
           screenEntries.push({
             scmPath: file.path,
             rel: file.relativeToRoot,
             name,
           });
-          allScmRelatives.add(file.relativeToRoot);
         } else if (/\.bky$/i.test(file.path)) {
           allBkyRelatives.push(file.relativeToRoot);
         }
       }
-    }
-    if (propsInfo && propsInfo.sourceSafe && screenEntries.length === 0) {
-      errors.push(`No .scm screen files found under ${displayPath(projectRoot, propsInfo.sourceDir)}`);
+      if (ai2Files.length > 0) {
+        const { compileTargetInMemory } = require('./dsl');
+        try {
+          const compiledProject = compileTargetInMemory(target);
+          for (const compiled of compiledProject.screens) {
+            const entryModule =
+              compiled.modules.find(
+                (file) => path.basename(file) === `${compiled.screenName}.ai2`
+              ) ||
+              compiled.modules[0] ||
+              compiled.scmPath;
+            allScmRelatives.add(displayPath(projectRoot, compiled.scmPath));
+            screenEntries.push({
+              scmPath: compiled.scmPath,
+              bkyPath: compiled.bkyPath,
+              rel: displayPath(projectRoot, entryModule),
+              name: compiled.screenName,
+              dsl: compiled,
+            });
+          }
+        } catch (err) {
+          errors.push(err && err.message ? err.message : String(err));
+        }
+      }
+      if (screenEntries.length === 0 && ai2Files.length === 0) {
+        errors.push(
+          `No .scm or .ai2 screen files found under ${displayPath(projectRoot, propsInfo.sourceDir)}`
+        );
+      }
     }
     for (const bkyRel of allBkyRelatives) {
       const scmRel = bkyRel.replace(/\.bky$/i, '.scm');
@@ -422,13 +478,17 @@ async function validateProject(options = {}) {
       }
     }
   } else {
+    const rel = dslScreen
+      ? displayPath(projectRoot, target)
+      : displayPath(projectRoot, targetScmPath);
     screenEntries.push({
       scmPath: targetScmPath,
-      rel: displayPath(projectRoot, targetScmPath),
+      bkyPath: dslScreen ? dslScreen.bkyPath : undefined,
+      rel,
       name: path.basename(targetScmPath, path.extname(targetScmPath)),
       dsl: dslScreen,
     });
-    allScmRelatives.add(displayPath(projectRoot, targetScmPath));
+    allScmRelatives.add(rel);
   }
 
   const screens = [];
@@ -436,12 +496,24 @@ async function validateProject(options = {}) {
   const lintWarnings = [];
 
   for (const entry of screenEntries) {
-    const bkyPath = entry.scmPath.replace(/\.scm$/i, '.bky');
-    const bkyRel = displayPath(projectRoot, bkyPath);
+    let bkyPath = entry.bkyPath || entry.scmPath.replace(/\.scm$/i, '.bky');
+    let bkyRel = entry.dsl ? entry.rel : displayPath(projectRoot, bkyPath);
     if (!entry.dsl) {
+      if (scope === 'screen') {
+        // Explicit .scm target: follow a symlinked sibling .bky to its real path.
+        try {
+          const realBky = fs.realpathSync(bkyPath);
+          if (realBky !== bkyPath) {
+            bkyPath = realBky;
+            bkyRel = displayPath(projectRoot, bkyPath);
+          }
+        } catch (_) {
+          // Missing targets are reported below.
+        }
+      }
       let bkyStat = null;
       try {
-        bkyStat = fs.lstatSync(bkyPath);
+        bkyStat = scope === 'screen' ? fs.statSync(bkyPath) : fs.lstatSync(bkyPath);
       } catch (_) {
         // Handled below.
       }
@@ -449,7 +521,7 @@ async function validateProject(options = {}) {
         errors.push(`${entry.rel}: matching blocks file not found (${bkyRel})`);
         continue;
       }
-      if (bkyStat.isSymbolicLink()) {
+      if (scope !== 'screen' && bkyStat.isSymbolicLink()) {
         errors.push(`${bkyRel}: symlinks are not allowed`);
         continue;
       }

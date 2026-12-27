@@ -24,17 +24,18 @@ const {
   STATEMENT_ONLY_BUILTINS,
   BUILTIN_NAMES,
 } = require('./builtins');
-const { isColorProperty } = require('./registry');
+const { isColorProperty, componentReferenceInfo } = require('./registry');
 
 const RESERVED_LOCAL_NAMES = new Set([...DSL_KEYWORDS, ...BUILTIN_NAMES]);
 
-function escapeXml(value) {
+function escapeXmlCommon(value, inAttribute) {
   const text = String(value == null ? '' : value);
   const bad = findInvalidXmlChar(text);
   if (bad !== null) {
     throw new DslError(`Cannot emit invalid XML character ${formatXmlCodePoint(bad)}`);
   }
-  return text.replace(/[&<>"']/g, (ch) => {
+  const pattern = inAttribute ? /[&<>"'\r\n\t]/g : /[&<>"'\r]/g;
+  return text.replace(pattern, (ch) => {
     switch (ch) {
       case '&':
         return '&amp;';
@@ -46,10 +47,24 @@ function escapeXml(value) {
         return '&quot;';
       case "'":
         return '&apos;';
+      case '\r':
+        return '&#13;';
+      case '\n':
+        return '&#10;';
+      case '\t':
+        return '&#9;';
       default:
         return ch;
     }
   });
+}
+
+function escapeXmlText(value) {
+  return escapeXmlCommon(value, false);
+}
+
+function escapeXmlAttr(value) {
+  return escapeXmlCommon(value, true);
 }
 
 function blockNode(type, options = {}) {
@@ -67,11 +82,12 @@ function blockNode(type, options = {}) {
   };
 }
 
-function rawNode(xml, source) {
+function rawNode(xml, source, options = {}) {
   return {
     kind: 'raw',
     xml: String(xml == null ? '' : xml).trim(),
     next: null,
+    validateRoot: options.validateRoot !== false,
     sourceLabel: source && source.fileLabel,
     line: source && source.line,
     col: source && source.col,
@@ -102,7 +118,7 @@ function chainNodes(nodes) {
 function serializeElementAttrs(attrs) {
   return Object.entries(attrs || {})
     .filter(([, value]) => value !== undefined && value !== null)
-    .map(([key, value]) => ` ${key}="${escapeXml(value)}"`)
+    .map(([key, value]) => ` ${key}="${escapeXmlAttr(value)}"`)
     .join('');
 }
 
@@ -120,38 +136,40 @@ function serializeXmlNode(node, level) {
     return `${pad}<${node.tag}${attrs}>\n${inner}\n${pad}</${node.tag}>`;
   }
   const attrs = [];
-  attrs.push(`type="${escapeXml(node.type)}"`);
+  attrs.push(`type="${escapeXmlAttr(node.type)}"`);
   if (node.id !== undefined && node.id !== null) {
-    attrs.push(`id="${escapeXml(node.id)}"`);
+    attrs.push(`id="${escapeXmlAttr(node.id)}"`);
   }
   if (node.x !== undefined && node.x !== null) {
-    attrs.push(`x="${escapeXml(node.x)}"`);
+    attrs.push(`x="${escapeXmlAttr(node.x)}"`);
   }
   if (node.y !== undefined && node.y !== null) {
-    attrs.push(`y="${escapeXml(node.y)}"`);
+    attrs.push(`y="${escapeXmlAttr(node.y)}"`);
   }
   const lines = [`${pad}<block ${attrs.join(' ')}>`];
   if (node.mutation) {
     lines.push(serializeXmlNode(node.mutation, level + 1));
   }
   for (const field of node.fields) {
-    lines.push(`${pad}  <field name="${escapeXml(field.name)}">${escapeXml(field.value)}</field>`);
+    lines.push(
+      `${pad}  <field name="${escapeXmlAttr(field.name)}">${escapeXmlText(field.value)}</field>`
+    );
   }
   for (const value of node.values) {
     if (!value.block) {
       continue;
     }
-    lines.push(`${pad}  <value name="${escapeXml(value.name)}">`);
+    lines.push(`${pad}  <value name="${escapeXmlAttr(value.name)}">`);
     lines.push(serializeXmlNode(value.block, level + 2));
     lines.push(`${pad}  </value>`);
   }
   for (const statement of node.statements) {
     if (!statement.blocks || statement.blocks.length === 0) {
-      lines.push(`${pad}  <statement name="${escapeXml(statement.name)}"></statement>`);
+      lines.push(`${pad}  <statement name="${escapeXmlAttr(statement.name)}"></statement>`);
       continue;
     }
     const first = chainNodes(statement.blocks.slice());
-    lines.push(`${pad}  <statement name="${escapeXml(statement.name)}">`);
+    lines.push(`${pad}  <statement name="${escapeXmlAttr(statement.name)}">`);
     lines.push(serializeXmlNode(first, level + 2));
     lines.push(`${pad}  </statement>`);
   }
@@ -164,6 +182,144 @@ function serializeXmlNode(node, level) {
   return lines.join('\n');
 }
 
+function rawXmlFail(loc, reason) {
+  throw new DslError(
+    `${loc}: raw_xml must be a single well-formed <block> root element${reason ? ` (${reason})` : ''}`
+  );
+}
+
+function validateRawTagAttributes(raw, loc) {
+  let i = 0;
+  while (i < raw.length) {
+    while (i < raw.length && /\s/.test(raw[i])) i++;
+    if (i >= raw.length) return;
+    const nameStart = i;
+    while (i < raw.length && !/[\s=]/.test(raw[i])) i++;
+    const name = raw.slice(nameStart, i);
+    if (!/^[A-Za-z_:][A-Za-z0-9_.:-]*$/.test(name)) {
+      rawXmlFail(loc, `invalid attribute name "${name}"`);
+    }
+    while (i < raw.length && /\s/.test(raw[i])) i++;
+    if (raw[i] !== '=') {
+      rawXmlFail(loc, `attribute "${name}" has no value`);
+    }
+    i++;
+    while (i < raw.length && /\s/.test(raw[i])) i++;
+    const quote = raw[i];
+    if (quote !== '"' && quote !== "'") {
+      rawXmlFail(loc, `attribute "${name}" must be quoted`);
+    }
+    const end = raw.indexOf(quote, i + 1);
+    if (end === -1) {
+      rawXmlFail(loc, `unterminated attribute "${name}"`);
+    }
+    i = end + 1;
+  }
+}
+
+function validateRawBlockXml(raw, node) {
+  const loc = locLabel(node.sourceLabel, node.line, node.col);
+  const text = String(raw == null ? '' : raw).trim();
+  if (!text) {
+    throw new DslError(`${loc}: raw_xml content must not be empty`);
+  }
+  const findTagEnd = (start) => {
+    let quote = null;
+    for (let i = start + 1; i < text.length; i++) {
+      const ch = text[i];
+      if (quote) {
+        if (ch === quote) quote = null;
+      } else if (ch === '"' || ch === "'") {
+        quote = ch;
+      } else if (ch === '>') {
+        return i;
+      }
+    }
+    return -1;
+  };
+  const stack = [];
+  let rootCount = 0;
+  let i = 0;
+  while (i < text.length) {
+    const lt = text.indexOf('<', i);
+    if (lt === -1) {
+      if (stack.length === 0 && text.slice(i).trim() !== '') {
+        rawXmlFail(loc, 'unexpected text outside <block>');
+      }
+      break;
+    }
+    if (stack.length === 0 && text.slice(i, lt).trim() !== '') {
+      rawXmlFail(loc, 'unexpected text outside <block>');
+    }
+    if (text.startsWith('<!--', lt)) {
+      const end = text.indexOf('-->', lt + 4);
+      if (end === -1) rawXmlFail(loc, 'unterminated comment');
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith('<![CDATA[', lt)) {
+      const end = text.indexOf(']]>', lt + 9);
+      if (end === -1) rawXmlFail(loc, 'unterminated CDATA section');
+      i = end + 3;
+      continue;
+    }
+    if (text.startsWith('<?', lt)) {
+      const end = text.indexOf('?>', lt + 2);
+      if (end === -1) rawXmlFail(loc, 'unterminated processing instruction');
+      i = end + 2;
+      continue;
+    }
+    if (text.startsWith('<!', lt)) {
+      const end = findTagEnd(lt);
+      if (end === -1) rawXmlFail(loc, 'unterminated declaration');
+      i = end + 1;
+      continue;
+    }
+    if (text.startsWith('</', lt)) {
+      const end = text.indexOf('>', lt + 2);
+      if (end === -1) rawXmlFail(loc, 'unterminated closing tag');
+      const name = text.slice(lt + 2, end).trim();
+      if (!/^[A-Za-z_][A-Za-z0-9_.:-]*$/.test(name)) {
+        rawXmlFail(loc, `invalid closing tag </${name}>`);
+      }
+      const open = stack.pop();
+      if (!open) rawXmlFail(loc, `unexpected closing tag </${name}>`);
+      if (open !== name) {
+        rawXmlFail(loc, `mismatched closing tag </${name}> for <${open}>`);
+      }
+      i = end + 1;
+      continue;
+    }
+    const end = findTagEnd(lt);
+    if (end === -1) rawXmlFail(loc, 'unterminated tag');
+    let body = text.slice(lt + 1, end).trim();
+    if (!body) rawXmlFail(loc, 'empty tag');
+    let selfClosing = false;
+    if (body.endsWith('/')) {
+      selfClosing = true;
+      body = body.slice(0, -1).trim();
+    }
+    const nameMatch = /^([A-Za-z_][A-Za-z0-9_.:-]*)/.exec(body);
+    if (!nameMatch) rawXmlFail(loc, 'invalid tag name');
+    const name = nameMatch[1];
+    validateRawTagAttributes(body.slice(nameMatch[0].length), loc);
+    if (stack.length === 0) {
+      rootCount++;
+      if (rootCount > 1) rawXmlFail(loc, 'multiple root elements');
+      if (name !== 'block') {
+        rawXmlFail(loc, `root element must be <block>, found <${name}>`);
+      }
+    }
+    if (!selfClosing) stack.push(name);
+    i = end + 1;
+  }
+  if (stack.length > 0) {
+    rawXmlFail(loc, `unclosed <${stack[stack.length - 1]}>`);
+  }
+  if (rootCount === 0) rawXmlFail(loc, 'missing root element');
+  if (rootCount > 1) rawXmlFail(loc, 'multiple root elements');
+}
+
 function serializeRawNode(node, level) {
   const pad = '  '.repeat(level);
   const raw = node.xml;
@@ -174,6 +330,7 @@ function serializeRawNode(node, level) {
   if (node.next) {
     const selfClosing = /^<block\b([\s\S]*?)\/>\s*$/.exec(raw);
     if (selfClosing) {
+      if (node.validateRoot) validateRawBlockXml(raw, node);
       const slash = raw.lastIndexOf('/>');
       const before = raw.slice(0, slash).replace(/\s+$/, '');
       const indentedBefore = before
@@ -192,6 +349,7 @@ function serializeRawNode(node, level) {
         `${loc}: raw_xml must be a <block> element when followed by another statement`
       );
     }
+    if (node.validateRoot) validateRawBlockXml(raw, node);
     const before = raw.slice(0, closeIdx).replace(/\s+$/, '');
     const after = raw.slice(closeIdx);
     const indentedBefore = before
@@ -204,6 +362,7 @@ function serializeRawNode(node, level) {
       `${indentedBefore}\n${innerPad}<next>\n${nextXml}\n${innerPad}</next>\n${pad}${after}`
     );
   }
+  if (node.validateRoot) validateRawBlockXml(raw, node);
   return raw
     .split('\n')
     .map((line) => pad + line)
@@ -803,8 +962,110 @@ function emitBlocks(merged, uiInfo, registry, context) {
     return null;
   }
 
+  function componentTypesMatch(actualType, expectedTypeName) {
+    if (!expectedTypeName) return true;
+    if (actualType === expectedTypeName) return true;
+    if (
+      (expectedTypeName === 'Form' || expectedTypeName === 'Screen') &&
+      actualType === 'Form'
+    ) {
+      return true;
+    }
+    return false;
+  }
+
+  function componentOwner(descriptor) {
+    return descriptor.name || descriptor.type || 'component';
+  }
+
+  function componentTypePhrase(expectedTypeName) {
+    return expectedTypeName ? ` of type ${expectedTypeName}` : '';
+  }
+
+  function validateComponentInfo(info, expectedTypeName, property, descriptor, node) {
+    if (info && !componentTypesMatch(info.type, expectedTypeName)) {
+      err(
+        node,
+        `Property "${property}" on ${componentOwner(descriptor)} must reference a component of type ${expectedTypeName}, but "${info.name}" is type ${info.type}`
+      );
+    }
+    return info;
+  }
+
+  function resolveComponentNameReference(name, expectedTypeName, property, descriptor, node) {
+    const owner = componentOwner(descriptor);
+    if (!name) {
+      err(
+        node,
+        `Property "${property}" on ${owner} requires a component name${componentTypePhrase(
+          expectedTypeName
+        )}`
+      );
+    }
+    const info = uiInfo.componentInfo.get(name);
+    if (!info) {
+      err(
+        node,
+        `Property "${property}" on ${owner} references unknown component "${name}"${
+          expectedTypeName ? ` (expected type ${expectedTypeName})` : ''
+        }` + suggestionSuffix(name, uiInfo.componentInfo.keys())
+      );
+    }
+    return validateComponentInfo(info, expectedTypeName, property, descriptor, node);
+  }
+
+  function emitComponentPropertyValue(
+    descriptor,
+    property,
+    valueNode,
+    scopes,
+    node,
+    expectedTypeName
+  ) {
+    if (valueNode.kind === 'literal' && valueNode.lit === 'string') {
+      const info = resolveComponentNameReference(
+        valueNode.value,
+        expectedTypeName,
+        property,
+        descriptor,
+        valueNode || node
+      );
+      return componentReferenceBlock(info);
+    }
+    if (valueNode.kind === 'var') {
+      const lexical = lookupVar(valueNode.name, scopes);
+      if (!lexical) {
+        const info = uiInfo.componentInfo.get(valueNode.name);
+        if (info) {
+          validateComponentInfo(
+            info,
+            expectedTypeName,
+            property,
+            descriptor,
+            valueNode || node
+          );
+          return componentReferenceBlock(info);
+        }
+      }
+    }
+    const actual = inferType(valueNode, scopes);
+    if (actual !== 'component' && actual !== 'any') {
+      err(
+        valueNode || node,
+        `Property "${property}" on ${componentOwner(
+          descriptor
+        )} expects a component reference${componentTypePhrase(
+          expectedTypeName
+        )}, received ${actual}`
+      );
+    }
+    return emitExpr(valueNode, scopes);
+  }
+
   function emitPropertyValue(descriptor, property, valueNode, scopes, node) {
     const colorProperty = isColorProperty(descriptor, property);
+    const blockType = propertyBlockType(descriptor, property);
+    const componentRef = componentReferenceInfo(descriptor, property);
     if (property === 'Width' || property === 'Height') {
       const helperValue = dimensionHelperValue(valueNode, scopes);
       if (helperValue !== null) {
@@ -830,13 +1091,6 @@ function emitBlocks(merged, uiInfo, registry, context) {
         col: valueNode.col,
       });
     }
-    if (colorProperty && inferType(valueNode, scopes) === 'text') {
-      err(
-        valueNode || node,
-        `Property "${property}" expects a color value, not text`
-      );
-    }
-    const blockType = propertyBlockType(descriptor, property);
     if (blockType === 'boolean' && valueNode.kind === 'literal' && valueNode.lit === 'string') {
       const normalized = String(valueNode.value).trim().toLowerCase();
       if (normalized === 'true' || normalized === 'false') {
@@ -868,6 +1122,16 @@ function emitBlocks(merged, uiInfo, registry, context) {
       }
       err(valueNode || node, `Property "${property}" expects a numeric value`);
     }
+    if (componentRef.isComponent) {
+      return emitComponentPropertyValue(
+        descriptor,
+        property,
+        valueNode,
+        scopes,
+        node,
+        componentRef.expectedTypeName
+      );
+    }
     if (
       !colorProperty &&
       (property === 'Width' || property === 'Height')
@@ -878,6 +1142,38 @@ function emitBlocks(merged, uiInfo, registry, context) {
         if (dimensionError) {
           err(valueNode || node, dimensionError);
         }
+      }
+    }
+    const actual = inferType(valueNode, scopes);
+    if (colorProperty) {
+      if (actual !== 'any' && actual !== 'number') {
+        err(
+          valueNode || node,
+          `Property "${property}" expects a color value, not ${actual}`
+        );
+      }
+    } else if (blockType === 'boolean') {
+      if (actual !== 'any' && actual !== 'boolean') {
+        err(
+          valueNode || node,
+          `Property "${property}" expects a boolean value (true or false), received ${actual}`
+        );
+      }
+    } else if (blockType === 'number') {
+      if (actual !== 'any' && actual !== 'number') {
+        err(
+          valueNode || node,
+          `Property "${property}" expects a numeric value, received ${actual}`
+        );
+      }
+    } else if (blockType === 'text') {
+      // App Inventor coerces numbers to text (and existing screens rely on it),
+      // but booleans, lists, dictionaries, and component references are wrong.
+      if (!typeMatches(actual, 'text') && actual !== 'number') {
+        err(
+          valueNode || node,
+          `Property "${property}" expects a text value, received ${actual}`
+        );
       }
     }
     return emitExpr(valueNode, scopes);
@@ -1070,8 +1366,6 @@ function emitBlocks(merged, uiInfo, registry, context) {
         splitAtAny: 'list',
         splitAtFirstOfAny: 'list',
         splitAtSpaces: 'list',
-        listFromCsvRow: 'list',
-        listFromCsvTable: 'list',
         copyList: 'list',
         upcase: 'text',
         downcase: 'text',
@@ -1081,6 +1375,12 @@ function emitBlocks(merged, uiInfo, registry, context) {
         segment: 'text',
         listToCsvRow: 'text',
         listToCsvTable: 'text',
+        toCsvRow: 'text',
+        toCsvTable: 'text',
+        listFromCsvRow: 'list',
+        listFromCsvTable: 'list',
+        fromCsvRow: 'list',
+        fromCsvTable: 'list',
         getPlainStartText: 'text',
         formatDecimal: 'number',
         randomFloat: 'number',
@@ -1243,6 +1543,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
       case 'call':
       case 'memberCall':
         return inferCallReturnType(node, scopes, seen);
+      case 'index': {
+        const targetType = inferType(node.target, scopes, seen);
+        if (targetType === 'text') return 'text';
+        return 'any';
+      }
       default:
         return 'any';
     }
@@ -2053,7 +2358,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
         err(node, `Unsupported member access ".${node.member}" (use a component property, dictionary method, or builtin call)`);
         break;
       case 'raw_expr':
-        return rawNode(node.xml, node);
+        return rawNode(node.xml, node, { validateRoot: false });
       default:
         err(node, `Unsupported expression kind "${node.kind}"`);
     }
@@ -2159,6 +2464,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
         });
       }
       case 'forrange': {
+        validateLocalName(stmt.item, stmt);
         const startBlock = emitExpr(stmt.start, scopes);
         const endBlock = emitExpr(stmt.end, scopes);
         const stepBlock = stmt.step ? emitExpr(stmt.step, scopes) : numberBlock('1');
@@ -2181,6 +2487,7 @@ function emitBlocks(merged, uiInfo, registry, context) {
         );
       }
       case 'foreach': {
+        validateLocalName(stmt.item, stmt);
         const listBlock = emitExpr(stmt.list, scopes);
         const inner = new Map([[stmt.item, scopeEntry(stmt.item, 'any')]]);
         const bodyBlocks = emitStatementList(
@@ -2196,6 +2503,8 @@ function emitBlocks(merged, uiInfo, registry, context) {
         });
       }
       case 'fordict': {
+        validateLocalName(stmt.key, stmt);
+        validateLocalName(stmt.value, stmt);
         const dictBlock = emitExpr(stmt.dict, scopes);
         const inner = new Map([
           [stmt.key, scopeEntry(stmt.key, 'any')],
@@ -2389,7 +2698,11 @@ function emitBlocks(merged, uiInfo, registry, context) {
         );
       }
       const seen = new Set();
-      for (const param of decl.params) {
+      for (let index = 0; index < decl.params.length; index++) {
+        const param = decl.params[index];
+        const paramNode =
+          (decl.paramLocations && decl.paramLocations[index]) || node;
+        validateLocalName(param, paramNode);
         if (seen.has(param)) {
           err(node, `Duplicate event parameter name "${param}"`);
         }

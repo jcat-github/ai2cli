@@ -172,8 +172,12 @@ function tokenize(source, label, options = {}) {
               break;
             }
             default:
-              value += esc;
-              break;
+              error(
+                `Unsupported escape sequence "\\${esc}" in string literal ` +
+                  '(supported: \\n, \\r, \\t, \\0, \\\\, \\", \\\', \\uXXXX)',
+                el,
+                ec
+              );
           }
         } else {
           value += cur;

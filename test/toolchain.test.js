@@ -17,6 +17,7 @@ const {
   installToolchain,
   validateToolchainDir,
   verifyToolchainArchive,
+  validateSdkPayloadDir,
   defaultCacheRoot,
   toolchainFingerprint,
   defaultDexCacheDir,
@@ -577,6 +578,154 @@ test('schema 2 manifest missing/corrupt/invalid fields are rejected', (t) => {
   manifest.buildServer.sha256 = '0'.repeat(64);
   fs.writeFileSync(path.join(badHash, 'manifest.json'), JSON.stringify(manifest, null, 2));
   assert.throws(() => validateToolchainDir(badHash), /checksum mismatch/);
+});
+
+test('toolchain manifests reject unsafe sdkPayload entry paths and invalid digests', (t) => {
+  const root = tempDir(t);
+  const cases = [
+    ['parent traversal', { path: '../escape.jar', sha256: 'a'.repeat(64) }, /unsafe sdkPayload/],
+    ['absolute path', { path: '/abs/android.jar', sha256: 'a'.repeat(64) }, /unsafe sdkPayload/],
+    ['backslash path', { path: 'tools\\d8.jar', sha256: 'a'.repeat(64) }, /unsafe sdkPayload/],
+    ['reserved device name', { path: 'tools/CON', sha256: 'a'.repeat(64) }, /unsafe sdkPayload/],
+    ['bad digest', { path: 'tools/d8.jar', sha256: 'not-a-sha256' }, /sha256 digest/],
+    ['missing digest', { path: 'tools/d8.jar' }, /sha256 digest/],
+    ['directory path', { path: 'tools/', sha256: 'a'.repeat(64) }, /must name a file/],
+  ];
+  for (const [label, entry, pattern] of cases) {
+    const dir = path.join(root, `manifest-${label.replace(/\s+/g, '-')}`);
+    makeSchema2Toolchain(dir, { sdkEntries: [entry] });
+    assert.throws(() => validateToolchainDir(dir, { platformId: PLATFORM }), pattern, label);
+  }
+
+  // Defense in depth: validateSdkPayloadDir rejects traversal even if a caller
+  // hands it an unvalidated manifest object.
+  assert.throws(
+    () =>
+      validateSdkPayloadDir(
+        root,
+        { sdkPayload: { entries: [{ path: '../escape.jar', sha256: 'a'.repeat(64) }] } },
+        process.platform
+      ),
+    /Unsafe SDK payload path/
+  );
+
+  const fixture = makePackagedFixture(t);
+  const baseEntries = readZip(fs.readFileSync(fixture.archivePath))
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => ({ name: entry.name, data: entry.data }));
+  const withSdkEntries = (extraEntries) =>
+    createZip(
+      baseEntries.map((entry) => {
+        if (entry.name !== 'manifest.json') {
+          return entry;
+        }
+        const manifest = JSON.parse(entry.data.toString('utf8'));
+        manifest.sdkPayload.entries = [...manifest.sdkPayload.entries, ...extraEntries];
+        return { name: entry.name, data: Buffer.from(JSON.stringify(manifest, null, 2)) };
+      })
+    );
+  for (const [label, extraEntries, pattern] of [
+    [
+      'archive traversal entry',
+      [{ path: '../../escape.jar', sha256: 'a'.repeat(64) }],
+      /unsafe sdkPayload/,
+    ],
+    [
+      'archive bad digest',
+      [{ path: 'tools/extra.jar', sha256: 'nope' }],
+      /sha256 digest/,
+    ],
+  ]) {
+    assert.throws(
+      () =>
+        verifyToolchainArchive(withSdkEntries(extraEntries), {
+          variant: 'full',
+          platformId: PLATFORM,
+        }),
+      pattern,
+      label
+    );
+  }
+});
+
+test('manifests with uppercase SHA-256 digests are compared case-insensitively', async (t) => {
+  const root = tempDir(t);
+  const dir = path.join(root, 'upper-toolchain');
+  const manifest = makeSchema2Toolchain(dir, { sdkRequired: false });
+  const upperManifest = {
+    ...manifest,
+    buildServer: {
+      ...manifest.buildServer,
+      sha256: manifest.buildServer.sha256.toUpperCase(),
+    },
+    files: manifest.files.map((record) => ({
+      ...record,
+      sha256: record.sha256.toUpperCase(),
+    })),
+  };
+  fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(upperManifest, null, 2));
+  const validated = validateToolchainDir(dir, { platformId: PLATFORM });
+  assert.equal(validated.manifest.buildServer.sha256, upperManifest.buildServer.sha256);
+
+  const fixture = makePackagedFixture(t, { publish: false });
+  const entries = readZip(fs.readFileSync(fixture.archivePath))
+    .filter((entry) => !entry.isDirectory)
+    .map((entry) => ({ name: entry.name, data: entry.data }));
+  const upperEntries = entries.map((entry) => {
+    if (entry.name !== 'manifest.json') {
+      return entry;
+    }
+    const archiveManifest = JSON.parse(entry.data.toString('utf8'));
+    archiveManifest.buildServer.sha256 = archiveManifest.buildServer.sha256.toUpperCase();
+    archiveManifest.files = archiveManifest.files.map((record) => ({
+      ...record,
+      sha256: record.sha256.toUpperCase(),
+    }));
+    archiveManifest.sdkPayload.entries = archiveManifest.sdkPayload.entries.map((record) => ({
+      ...record,
+      sha256: record.sha256.toUpperCase(),
+    }));
+    return {
+      name: entry.name,
+      data: Buffer.from(JSON.stringify(archiveManifest, null, 2)),
+    };
+  });
+  const upperArchive = createZip(upperEntries);
+  const verified = verifyToolchainArchive(upperArchive, {
+    variant: 'full',
+    platformId: PLATFORM,
+  });
+  assert.match(verified.manifest.buildServer.sha256, /^[0-9A-F]{64}$/);
+
+  const upperPath = path.join(fixture.root, 'upper-archive.zip');
+  fs.writeFileSync(upperPath, upperArchive);
+  const cacheRoot = path.join(fixture.root, 'upper-cache');
+  const result = await installToolchain({
+    from: upperPath,
+    sdkPath: fixture.sdkOutDir,
+    cacheRoot,
+    releaseMetadataPath: fixture.metadataPath,
+    env: {},
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.sdk.matchesManifestPayload, true);
+
+  const records = validateSdkPayloadDir(
+    fixture.sdkOutDir,
+    {
+      sdkPayload: {
+        entries: [
+          {
+            path: 'files/android.jar',
+            sha256: sha256(fixture.sdkFiles['files/android.jar']).toUpperCase(),
+          },
+        ],
+      },
+    },
+    process.platform,
+    { verifyManifestHash: true }
+  );
+  assert.equal(records.length, 1);
 });
 
 test('resolveToolchain reports a missing cache install and a missing SDK payload clearly', (t) => {

@@ -77,19 +77,50 @@ class Parser {
         comment.line < tok.line ||
         (comment.line === tok.line && comment.col < tok.col)
       ) {
-        nodes.push({
-          kind: 'comment',
-          commentKind: comment.kind,
-          text: comment.text,
-          line: comment.line,
-          col: comment.col,
-        });
+        nodes.push(this.makeCommentNode(comment));
         this.commentIndex++;
         continue;
       }
       break;
     }
     return nodes;
+  }
+
+  makeCommentNode(comment) {
+    return {
+      kind: 'comment',
+      commentKind: comment.kind,
+      text: comment.text,
+      line: comment.line,
+      col: comment.col,
+    };
+  }
+
+  trailingCommentNodes(endTok) {
+    if (!this.keepComments || !endTok) {
+      return [];
+    }
+    const nodes = [];
+    while (this.commentIndex < this.comments.length) {
+      const comment = this.comments[this.commentIndex];
+      if (comment.line === endTok.line && comment.col > endTok.col) {
+        nodes.push(this.makeCommentNode(comment));
+        this.commentIndex++;
+        continue;
+      }
+      break;
+    }
+    return nodes;
+  }
+
+  attachTrailingComments(node, endTok) {
+    if (!this.keepComments || !node) {
+      return;
+    }
+    const trailing = this.trailingCommentNodes(endTok);
+    if (trailing.length > 0) {
+      node.trailingComments = trailing;
+    }
   }
 
   maybeSkipNewlinesInParens() {
@@ -127,11 +158,13 @@ class Parser {
       if (tok.type !== 'IDENT') {
         this.error(tok, `Unexpected token ${JSON.stringify(tok.value || tok.type)} at top level`);
       }
+      let parsedNode = null;
       switch (tok.value) {
         case 'import': {
           const node = this.parseImport();
           imports.push(node);
           order.push({ kind: 'import', node });
+          parsedNode = node;
           break;
         }
         case 'screen': {
@@ -141,35 +174,41 @@ class Parser {
           }
           screen = decl;
           order.push({ kind: 'screen', node: decl });
+          parsedNode = decl;
           break;
         }
         case 'var': {
           const node = this.parseGlobal();
           decls.push(node);
           order.push({ kind: 'decl', node });
+          parsedNode = node;
           break;
         }
         case 'to': {
           const node = this.parseProcedure();
           decls.push(node);
           order.push({ kind: 'decl', node });
+          parsedNode = node;
           break;
         }
         case 'when': {
           const node = this.parseEvent();
           decls.push(node);
           order.push({ kind: 'decl', node });
+          parsedNode = node;
           break;
         }
         case 'raw_xml': {
           const node = this.parseRawTop();
           decls.push(node);
           order.push({ kind: 'decl', node });
+          parsedNode = node;
           break;
         }
         default:
           this.error(tok, `Unexpected top-level token "${tok.value}" (expected import, screen, var, to, when, or raw_xml)`);
       }
+      this.attachTrailingComments(parsedNode, this.tokens[this.pos - 1]);
       this.skipSeparators();
     }
     if (this.keepComments) {
@@ -416,11 +455,13 @@ class Parser {
       this.expect('.');
       const event = this.expect('IDENT', 'event name');
       let params = null;
+      let paramLocations = null;
       if (this.peek().type === '(') {
         this.consume();
         const parsed = this.parseNameList(')');
         this.expect(')');
         params = parsed.map((p) => p.name);
+        paramLocations = parsed;
       }
       this.skipNewlines();
       this.expect('{');
@@ -431,6 +472,7 @@ class Parser {
         componentType: typeTok.value,
         event: event.value,
         params,
+        paramLocations,
         body,
         line: kw.line,
         col: kw.col,
@@ -439,11 +481,13 @@ class Parser {
     this.expect('.');
     const event = this.expect('IDENT', 'event name');
     let params = null;
+    let paramLocations = null;
     if (this.peek().type === '(') {
       this.consume();
       const parsed = this.parseNameList(')');
       this.expect(')');
       params = parsed.map((p) => p.name);
+      paramLocations = parsed;
     }
     this.skipNewlines();
     this.expect('{');
@@ -453,6 +497,7 @@ class Parser {
       component: component.value,
       event: event.value,
       params,
+      paramLocations,
       body,
       line: kw.line,
       col: kw.col,
@@ -678,7 +723,9 @@ class Parser {
       if (this.keepComments) {
         statements.push(...this.commentNodesBefore(this.peek()));
       }
-      statements.push(this.parseStatement());
+      const statement = this.parseStatement();
+      this.attachTrailingComments(statement, this.tokens[this.pos - 1]);
+      statements.push(statement);
       this.skipSeparators();
     }
     if (this.keepComments) {
@@ -772,9 +819,15 @@ class Parser {
     let elseBody = null;
     while (true) {
       const saved = this.pos;
+      const savedCommentIndex = this.commentIndex;
       this.skipNewlines();
       const tok = this.peek();
       if (tok.type === 'IDENT' && tok.value === 'else') {
+        const between = this.commentNodesBefore(tok);
+        if (between.length > 0) {
+          const previous = branches[branches.length - 1];
+          previous.betweenComments = (previous.betweenComments || []).concat(between);
+        }
         this.consume();
         this.skipNewlines();
         const next = this.peek();
@@ -793,6 +846,7 @@ class Parser {
         break;
       }
       this.pos = saved;
+      this.commentIndex = savedCommentIndex;
       break;
     }
     return { kind: 'if', branches, elseBody, line: kw.line, col: kw.col };

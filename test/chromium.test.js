@@ -2,9 +2,16 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
 const path = require('path');
+const Module = require('module');
 const { generateYail } = require('../src/generate');
-const { findChromiumExecutable } = require('../src/chromium');
+const {
+  findChromiumExecutable,
+  generateWithChromium,
+  DEFAULT_CHROMIUM_TIMEOUT_MS,
+} = require('../src/chromium');
 
 const executable = findChromiumExecutable();
 const FIXTURES = path.join(__dirname, 'fixtures', 'upstream');
@@ -24,3 +31,53 @@ test(
     assert.match(result.code, /\(init-runtime\)/);
   }
 );
+
+test('chromium fallback is bounded by timeout and cancellation', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ai2cli-chromium-timeout-'));
+  const fakeExecutable = path.join(dir, 'fake-chrome');
+  fs.writeFileSync(fakeExecutable, '');
+  const originalChrome = process.env.AI2CLI_CHROME;
+  const originalLoad = Module._load;
+  process.env.AI2CLI_CHROME = fakeExecutable;
+  Module._load = function (request) {
+    if (request === 'playwright-core') {
+      return {
+        chromium: {
+          launch: () => new Promise(() => {}),
+        },
+      };
+    }
+    return originalLoad.apply(this, arguments);
+  };
+  const args = {
+    formName: 'Screen1',
+    formJsonText: '{}',
+    formObject: { Properties: {} },
+    bkyXml: '<xml></xml>',
+    packageName: 'fakepackagename',
+    forRepl: true,
+  };
+  try {
+    assert.ok(DEFAULT_CHROMIUM_TIMEOUT_MS > 0);
+    await assert.rejects(
+      generateWithChromium({ ...args, timeoutMs: 50 }),
+      /Chromium fallback timed out/
+    );
+    const controller = new AbortController();
+    const cancelled = generateWithChromium({
+      ...args,
+      timeoutMs: 10000,
+      signal: controller.signal,
+    });
+    setTimeout(() => controller.abort(), 20);
+    await assert.rejects(cancelled, /Chromium fallback was cancelled/);
+  } finally {
+    Module._load = originalLoad;
+    if (originalChrome === undefined) {
+      delete process.env.AI2CLI_CHROME;
+    } else {
+      process.env.AI2CLI_CHROME = originalChrome;
+    }
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});

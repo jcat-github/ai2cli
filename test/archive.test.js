@@ -217,6 +217,83 @@ test('ZIP core: CRC check vector, deterministic writer, safe names, round-trip',
   assert.throws(() => readZip(tampered), /CRC mismatch/);
 });
 
+test('ZIP names reject platform collisions and unsafe platform names', () => {
+  // Legitimate archive names (JAR metadata, license/SBOM files, dotfiles) stay accepted.
+  const legitimate = createZip([
+    { name: 'META-INF/MANIFEST.MF', data: 'manifest' },
+    { name: 'licenses/SBOM.json', data: '{}' },
+    { name: '.hidden', data: 'hidden' },
+    { name: 'assets/console.txt', data: 'console' },
+    { name: 'src/Screen1.scm', data: 'screen' },
+  ]);
+  assert.deepEqual(
+    readZip(legitimate).map((entry) => entry.name),
+    [
+      '.hidden',
+      'META-INF/MANIFEST.MF',
+      'assets/console.txt',
+      'licenses/SBOM.json',
+      'src/Screen1.scm',
+    ]
+  );
+
+  // Case-folded and NFC/NFD-colliding names cannot both exist on macOS/Windows.
+  assert.throws(
+    () =>
+      createZip([
+        { name: 'src/Screen1.scm', data: 'a' },
+        { name: 'src/SCREEN1.SCM', data: 'b' },
+      ]),
+    /Duplicate ZIP entry name: src\/SCREEN1\.SCM \(collides with src\/Screen1\.scm\)/
+  );
+  assert.throws(
+    () =>
+      createZip([
+        { name: 'assets/caf\u00e9.txt', data: 'a' },
+        { name: 'assets/cafe\u0301.txt', data: 'b' },
+      ]),
+    /Duplicate ZIP entry name.*collides with/
+  );
+  assert.throws(
+    () => readZip(makeRawZip([
+      { name: 'src/Screen1.scm', data: 'a' },
+      { name: 'src/SCREEN1.SCM', data: 'b' },
+    ])),
+    /Invalid ZIP archive: duplicate entry name.*collides with/
+  );
+  assert.throws(
+    () => readZip(makeRawZip([
+      { name: 'assets/caf\u00e9.txt', data: 'a' },
+      { name: 'assets/cafe\u0301.txt', data: 'b' },
+    ])),
+    /Invalid ZIP archive: duplicate entry name.*collides with/
+  );
+
+  const unsafeNames = [
+    'src/colon:name.scm',
+    'assets/control\u0001.txt',
+    'assets/trailing-dot.',
+    'assets/trailing-space ',
+    'assets/CON',
+    'assets/nul.txt',
+    'assets/COM1.log',
+    'tools/LPT9',
+    'assets/dir/CON.txt',
+  ];
+  for (const name of unsafeNames) {
+    assert.throws(
+      () => createZip([{ name, data: '' }]),
+      /Unsafe ZIP entry name/,
+      `createZip must reject ${JSON.stringify(name)}`
+    );
+    assert.throws(
+      () => readZip(makeRawZip([{ name, data: '' }])),
+      /Unsafe ZIP entry name/,
+      `readZip must reject ${JSON.stringify(name)}`
+    );
+  }
+});
+
 test('ZIP reader bounds per-entry, aggregate, and actual inflated sizes', () => {
   const zip = createZip([{ name: 'zeros.bin', data: Buffer.alloc(4096) }]);
   assert.equal(readZip(zip).length, 1);
@@ -464,6 +541,26 @@ test('import rejects zip-slip, absolute, backslash, and symlink entries without 
       entry: { name: 'src/evil-link', data: '../outside', mode: 0o120777 },
       error: /symbolic links are not allowed/,
     },
+    {
+      label: 'case-fold collision',
+      entry: { name: 'src/com/example/clock/SCREEN1.SCM', data: 'collides' },
+      error: /duplicate entry name/,
+    },
+    {
+      label: 'colon name',
+      entry: { name: 'src/bad:name.scm', data: 'x' },
+      error: /Unsafe ZIP entry name/,
+    },
+    {
+      label: 'trailing dot name',
+      entry: { name: 'assets/file.', data: 'x' },
+      error: /Unsafe ZIP entry name/,
+    },
+    {
+      label: 'reserved device name',
+      entry: { name: 'assets/CON', data: 'x' },
+      error: /Unsafe ZIP entry name/,
+    },
   ];
 
   for (const testCase of cases) {
@@ -477,6 +574,74 @@ test('import rejects zip-slip, absolute, backslash, and symlink entries without 
     assert.equal(fs.existsSync(path.join(tmp, 'escape.txt')), false);
     assert.equal(fs.existsSync(path.join(tmp, 'abs-escape.txt')), false);
   }
+
+  const unicodeAia = path.join(tmp, 'bad-unicode-collision.aia');
+  fs.writeFileSync(
+    unicodeAia,
+    makeRawZip([
+      ...baseEntries,
+      { name: 'src/com/example/clock/caf\u00e9.scm', data: 'a' },
+      { name: 'src/com/example/clock/cafe\u0301.scm', data: 'b' },
+    ])
+  );
+  const unicodeOut = path.join(tmp, 'out-unicode-collision');
+  const unicodeResult = runCli(['import', unicodeAia, '--out', unicodeOut]);
+  assert.notEqual(unicodeResult.status, 0);
+  assert.match(unicodeResult.stderr, /duplicate entry name/);
+  assert.equal(fs.existsSync(unicodeOut), false);
+});
+
+test('failed import leaves no partial project and allows retry into the same output', (t) => {
+  const tmp = tempDir(t);
+  const validEntries = sampleProjectEntries();
+  const validAia = path.join(tmp, 'valid.aia');
+  fs.writeFileSync(validAia, createZip(validEntries));
+
+  const badBkyAia = path.join(tmp, 'bad-bky.aia');
+  fs.writeFileSync(
+    badBkyAia,
+    makeRawZip(
+      validEntries.map((entry) =>
+        entry.name.endsWith('Screen1.bky')
+          ? { name: entry.name, data: '<xml><block></xml>' }
+          : entry
+      )
+    )
+  );
+
+  const outDir = path.join(tmp, 'out-retry');
+  const failed = runCli(['import', badBkyAia, '--out', outDir]);
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.stderr, /Imported project validation failed/);
+  assert.equal(fs.existsSync(outDir), false, 'validation failure must not leave output');
+
+  // A failed import into an existing empty directory leaves it empty.
+  const emptyOut = path.join(tmp, 'out-empty');
+  fs.mkdirSync(emptyOut);
+  const failedEmpty = runCli(['import', badBkyAia, '--out', emptyOut]);
+  assert.notEqual(failedEmpty.status, 0);
+  assert.deepEqual(fs.readdirSync(emptyOut), []);
+
+  // Retrying the same output directory after the failure succeeds.
+  const retried = runCli(['import', validAia, '--out', outDir]);
+  assert.equal(retried.status, 0, retried.stderr);
+  assert.ok(fs.existsSync(path.join(outDir, SCREEN_DIR, 'Screen1.scm')));
+
+  // A structural file/directory conflict fails during extraction and leaves
+  // no partial output directory behind.
+  const conflictAia = path.join(tmp, 'conflict.aia');
+  fs.writeFileSync(
+    conflictAia,
+    makeRawZip([
+      ...validEntries,
+      { name: 'src/com/example/clock/conflict', data: 'file' },
+      { name: 'src/com/example/clock/conflict/child.txt', data: 'child' },
+    ])
+  );
+  const conflictOut = path.join(tmp, 'out-conflict');
+  const conflictResult = runCli(['import', conflictAia, '--out', conflictOut]);
+  assert.notEqual(conflictResult.status, 0);
+  assert.equal(fs.existsSync(conflictOut), false, 'extraction failure must not leave output');
 });
 
 test('import verifies required files and refuses a non-empty output directory', (t) => {

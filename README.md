@@ -66,6 +66,13 @@ ai2cli --help
 `npm link` registers the `ai2cli` command in the npm global prefix using the checkout's installed
 dependencies. Re-run `npm link` after moving the checkout.
 
+### Install from npm
+
+```sh
+npm install -g @jcat-github/ai2cli
+ai2cli --help
+```
+
 ### Install from a local tarball
 
 No npm publish is required. Build and install the package locally:
@@ -73,17 +80,18 @@ No npm publish is required. Build and install the package locally:
 ```sh
 cd ai2cli
 npm pack
-npm install --prefix /tmp/ai2cli-pkg-test ./ai2cli-0.1.0.tgz
+npm install --prefix /tmp/ai2cli-pkg-test ./jcat-github-ai2cli-0.1.0.tgz
 /tmp/ai2cli-pkg-test/node_modules/.bin/ai2cli --help
 ```
 
-The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/`, `README.md`, `SKILL.md`,
-`LICENSE`, and `THIRD_PARTY_NOTICES.md`; it excludes `.toolchain/`, `node_modules/`, `test/`, and
-temporary files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from the
-local cache or registry. Inspect the archive with:
+The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/` (excluding internal
+`docs/aegis/` plans), `examples/sample-project/`, `README.md`, `SKILL.md`, `LICENSE`, and
+`THIRD_PARTY_NOTICES.md`; it excludes `.toolchain/`, `node_modules/`, `test/`, and temporary
+files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from the local cache or
+registry. Inspect the archive with:
 
 ```sh
-tar -tzf ai2cli-0.1.0.tgz
+tar -tzf jcat-github-ai2cli-0.1.0.tgz
 ```
 
 ### Verify the install
@@ -186,7 +194,8 @@ theme=Classic
   hosted service warns when a project is newer than its current version. `compile`, `init`, and
   `add-screen` accept `--ya-version <n>` when targeting a different App Inventor deployment.
 - `add-asset` copies a regular file under `assets/` using a safe `aapt2`-compatible filename (no
-  spaces, path separators, `..`, or leading dots).
+  spaces, path separators, `..`, or leading dots). It refuses to overwrite an existing asset
+  unless `--force` is passed and writes through a temporary file.
 - `add-extension` safely unpacks a `.aix` archive into `assets/external_comps/<package>/` after
   rejecting zip-slip/unsafe entries and verifying a `components.json`/`component.json` descriptor
   and a `classes.jar`/`AndroidRuntime.jar` runtime jar; see [Extensions](#extensions-aix).
@@ -197,7 +206,7 @@ theme=Classic
 | --- | --- |
 | `ai2cli init <dir> --name <AppName> [--package <com.example.app>]` | Create a new project in a new/empty directory |
 | `ai2cli add-screen <ScreenName> --root <project>` | Add a screen using the project's package path |
-| `ai2cli add-asset <file> --root <project> [--name <targetName>]` | Add an asset safely under `assets/` |
+| `ai2cli add-asset <file> --root <project> [--name <targetName>] [--force]` | Add an asset safely under `assets/` (refuses overwrite without `--force`) |
 | `ai2cli add-extension <file.aix> --root <project>` | Safely install an external component package |
 | `ai2cli fmt <project-dir \| file.ai2> [--check]` | Format `.ai2` sources canonically; `--check` reports drift without writing |
 | `ai2cli tree <project-dir \| .scm \| .ai2>` (alias `inspect`) | Print component hierarchy and top-level block summary (`--summary`, `--screen`, `--depth`, `--no-props`, `--json`) |
@@ -228,7 +237,8 @@ Use `--screen <name>` to choose a non-main screen for a project directory.
 
 Read-only commands (`validate`, `lint`, `tree`/`inspect`, and `describe`) compile a direct
 `.ai2` target in memory (or in a temporary directory for the YAIL dry-run) and never modify the
-project. `fmt --check` parses and formats in memory without writing. `compile` and `preview`
+project; project-directory `validate` and `lint` likewise compile discovered `.ai2` sources in
+memory. `fmt --check` parses and formats in memory without writing. `compile` and `preview`
 write the generated canonical `.scm`/`.bky` files next to the `.ai2` sources. `fmt` rewrites only
 `.ai2` source files and never changes generated `.scm`/`.bky` files.
 

@@ -230,3 +230,47 @@ test('CLI fmt fails cleanly on invalid .ai2 input without rewriting it', (t) => 
   assert.match(result.stderr, /Broken\.ai2/);
   assert.equal(fs.readFileSync(file, 'utf8'), source);
 });
+
+test('formatter keeps comments between if/else boundaries and trailing statements', () => {
+  const source = `to f(x) {
+  if x > 2 {
+    return 1
+  }
+  // between first branch and else if
+  else if x > 1 {
+    return 2
+  }
+  // between else if and else
+  else {
+    return 3
+  }
+  local y = x + 1 // trailing local
+  return y // trailing return
+}
+`;
+  const formatted = formatSource(source, 'comments.ai2');
+  assert.match(
+    formatted,
+    /  \}\n  \/\/ between first branch and else if\n  else if x > 1 \{/
+  );
+  assert.match(formatted, /  \}\n  \/\/ between else if and else\n  else \{/);
+  assert.match(formatted, /local y = x \+ 1 \/\/ trailing local\n  return y \/\/ trailing return/);
+  assert.doesNotMatch(
+    formatted,
+    /\/\/ between first branch and else if\n\s+return 2/
+  );
+  assert.equal(formatSource(formatted, 'comments.ai2'), formatted);
+});
+
+test('formatter keeps same-line trailing comments on top-level declarations', () => {
+  const source = `var total = 0 // total comment
+
+to bump() -> number {
+  return total + 1
+} // procedure comment
+`;
+  const formatted = formatSource(source, 'top-comments.ai2');
+  assert.match(formatted, /var total = 0 \/\/ total comment/);
+  assert.match(formatted, /\} \/\/ procedure comment/);
+  assert.equal(formatSource(formatted, 'top-comments.ai2'), formatted);
+});

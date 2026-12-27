@@ -28,6 +28,36 @@ function isWithin(parent, child) {
   return rel === '' || (!rel.startsWith('..' + path.sep) && rel !== '..' && !path.isAbsolute(rel));
 }
 
+function replaceDirectoryAtomically(stagingDir, targetDir) {
+  let backupDir = null;
+  if (fs.existsSync(targetDir)) {
+    backupDir = path.join(
+      path.dirname(targetDir),
+      `.backup-${process.pid}-${Date.now()}-${Math.random().toString(16).slice(2)}`
+    );
+    fs.renameSync(targetDir, backupDir);
+  }
+  try {
+    fs.renameSync(stagingDir, targetDir);
+  } catch (err) {
+    if (backupDir) {
+      try {
+        fs.renameSync(backupDir, targetDir);
+      } catch (_) {
+        // Keep the backup if restoration fails; the error still surfaces.
+      }
+    }
+    throw err;
+  }
+  if (backupDir) {
+    try {
+      fs.rmSync(backupDir, { recursive: true, force: true });
+    } catch (_) {
+      // A leftover hidden backup is ignored by extension discovery.
+    }
+  }
+}
+
 function findPropertiesFile(root) {
   for (const rel of ['youngandroidproject/project.properties', 'project.properties']) {
     const candidate = path.join(root, rel);
@@ -206,6 +236,10 @@ function loadExternalComponents(projectRoot, options = {}) {
   }
   entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
   for (const entry of entries) {
+    // Hidden directories are staging/backup leftovers, never installed packages.
+    if (entry.name.startsWith('.')) {
+      continue;
+    }
     const dir = path.join(externalDir, entry.name);
     if (entry.isSymbolicLink() || !entry.isDirectory()) {
       continue;
@@ -362,29 +396,39 @@ function addExtension(options = {}) {
     if (!existing.isDirectory()) {
       throw new Error(`Extension target exists and is not a directory: ${targetDir}`);
     }
-    fs.rmSync(targetDir, { recursive: true, force: true });
   }
-  fs.mkdirSync(targetDir, { recursive: true });
-
+  // Extract into a sibling staging directory first, then swap atomically. The
+  // previous extension (if any) stays intact until every entry is written.
+  const stagingDir = fs.mkdtempSync(path.join(externalCompsDir, '.stage-'));
   const extracted = [];
-  for (const entry of fileEntries) {
-    if (prefixEnd !== '' && !entry.name.startsWith(prefixEnd)) {
-      continue;
+  try {
+    for (const entry of fileEntries) {
+      if (prefixEnd !== '' && !entry.name.startsWith(prefixEnd)) {
+        continue;
+      }
+      const relative = prefixEnd === '' ? entry.name : entry.name.slice(prefixEnd.length);
+      if (!relative) {
+        continue;
+      }
+      // Re-validate the stripped relative path before writing it.
+      validateEntryName(relative);
+      const segments = relative.split('/');
+      const target = path.resolve(stagingDir, ...segments);
+      if (!isWithin(stagingDir, target) || target === stagingDir) {
+        throw new Error(`Unsafe extraction target: ${relative}`);
+      }
+      fs.mkdirSync(path.dirname(target), { recursive: true });
+      fs.writeFileSync(target, entry.data);
+      extracted.push(relative);
     }
-    const relative = prefixEnd === '' ? entry.name : entry.name.slice(prefixEnd.length);
-    if (!relative) {
-      continue;
+    replaceDirectoryAtomically(stagingDir, targetDir);
+  } catch (err) {
+    try {
+      fs.rmSync(stagingDir, { recursive: true, force: true });
+    } catch (_) {
+      // Best effort cleanup; a hidden staging directory is ignored by discovery.
     }
-    // Re-validate the stripped relative path before writing it.
-    validateEntryName(relative);
-    const segments = relative.split('/');
-    const target = path.resolve(targetDir, ...segments);
-    if (!isWithin(targetDir, target) || target === targetDir) {
-      throw new Error(`Unsafe extraction target: ${relative}`);
-    }
-    fs.mkdirSync(path.dirname(target), { recursive: true });
-    fs.writeFileSync(target, entry.data);
-    extracted.push(relative);
+    throw new Error(`Failed to unpack extension archive (${fileArg}): ${err.message}`);
   }
 
   return {
