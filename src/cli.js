@@ -43,7 +43,7 @@ function usage() {
     '  ai2cli export <project-dir> [--out <file.aia>] [--no-yail] [options]',
     '  ai2cli import <file.aia> --out <project-dir> [options]',
     '  ai2cli describe [ComponentName] [--root <project|.ai2>] (list components or show metadata/templates)',
-    '  ai2cli build <project-dir | .aia> [--apk | --aab] [--out <file>] [options]',
+    '  ai2cli build [<project-dir | .aia>] [--apk | --aab] [--out <file>] [options]',
     '  ai2cli toolchain install [--sdk <dir> | --from <archive.zip>] [--dir <cache>] [--aab]',
     '  ai2cli help [command]                              (command-specific help)',
     '',
@@ -103,7 +103,7 @@ function usage() {
     '  --verbose           Forward engine/browser logs to stderr',
     '  --strict            Fail on warnings (lint and validate)',
     '  --json              Structured JSON output (tree, validate, lint)',
-    '  --summary           Tree only: compact screen/component/event/procedure summary',
+    '  --summary           Tree only: one-line self-describing summary (components=, events=, procedures=)',
     '  --depth <n>         Tree only: maximum component nesting depth (0 = screen root only)',
     '  --no-props          Tree only: omit identifying component properties',
     '  --dsl               Describe only: show .ai2-oriented usage without .bky snippets',
@@ -193,7 +193,7 @@ Print a read-only component hierarchy and top-level block summary.
 
 Options:
   --screen <name>     Only show the named screen
-  --summary           Compact screen/component/event/procedure summary
+  --summary           One-line self-describing summary (components=, events=, procedures=)
   --depth <n>         Maximum component nesting depth (0 = screen root only)
   --no-props          Omit identifying component properties
   --json              Print structured JSON
@@ -292,9 +292,10 @@ Options:
   --dsl               Show .ai2-oriented property/event/method usage, no .bky snippets
   --no-snippets       Omit .bky mutation snippets, keep metadata
   -h, --help          Show this help`,
-  build: `Usage: ai2cli build <project-dir | .aia> [options]
+  build: `Usage: ai2cli build [<project-dir | .aia>] [options]
 
 Release-only build through the upstream buildserver.
+The target defaults to the current directory when omitted.
 
 Options:
   --apk               Build an APK (default)
@@ -338,6 +339,8 @@ Show global usage, or command-specific help for a command such as preview or tre
 };
 
 const COMMAND_ALIASES = { check: 'validate', inspect: 'tree' };
+const COMMAND_NAMES = Object.keys(COMMAND_HELP);
+const ALL_COMMAND_NAMES = COMMAND_NAMES.concat(Object.keys(COMMAND_ALIASES));
 
 function commandHelp(command) {
   if (!command) {
@@ -345,6 +348,68 @@ function commandHelp(command) {
   }
   const canonical = COMMAND_ALIASES[command] || command;
   return COMMAND_HELP[canonical] || null;
+}
+
+function editDistance(a, b) {
+  const rows = a.length + 1;
+  const cols = b.length + 1;
+  const grid = Array.from({ length: rows }, () => new Array(cols).fill(0));
+  for (let i = 0; i < rows; i++) {
+    grid[i][0] = i;
+  }
+  for (let j = 0; j < cols; j++) {
+    grid[0][j] = j;
+  }
+  for (let i = 1; i < rows; i++) {
+    for (let j = 1; j < cols; j++) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      grid[i][j] = Math.min(
+        grid[i - 1][j] + 1,
+        grid[i][j - 1] + 1,
+        grid[i - 1][j - 1] + cost
+      );
+    }
+  }
+  return grid[a.length][b.length];
+}
+
+function suggestCommands(input) {
+  const query = String(input || '').toLowerCase();
+  if (!query) {
+    return [];
+  }
+  const matches = [];
+  ALL_COMMAND_NAMES.forEach((name, index) => {
+    const distance = editDistance(query, name);
+    const prefixMatch = query.length >= 2 && name.startsWith(query);
+    if (prefixMatch || distance <= 2) {
+      matches.push({
+        name,
+        rank: prefixMatch ? Math.min(distance, 1) : distance,
+        index,
+      });
+    }
+  });
+  matches.sort((a, b) => a.rank - b.rank || a.index - b.index);
+  return matches.slice(0, 3).map((match) => match.name);
+}
+
+function unknownCommandMessage(command) {
+  const suggestions = suggestCommands(command);
+  const lines = [`Unknown command: ${command}`];
+  if (suggestions.length > 0) {
+    lines.push(`Did you mean: ${suggestions.join(', ')}?`);
+  } else {
+    lines.push(`Commands: ${COMMAND_NAMES.join(', ')}`);
+    const aliases = Object.keys(COMMAND_ALIASES)
+      .map((alias) => `${alias}=${COMMAND_ALIASES[alias]}`)
+      .join(', ');
+    if (aliases) {
+      lines.push(`Aliases: ${aliases}`);
+    }
+  }
+  lines.push("Run 'ai2cli help' for all commands or 'ai2cli help <command>' for details.");
+  return lines.join('\n');
 }
 
 function parseArgs(argv) {
@@ -835,8 +900,15 @@ async function main(argv) {
   const { positional, opts } = parseArgs(argv);
   const [command, target, ...extra] = positional;
   if (opts.help) {
-    const help = command ? commandHelp(command) : null;
-    console.log(help || usage());
+    if (!command) {
+      console.log(usage());
+      return 0;
+    }
+    const help = commandHelp(command);
+    if (!help) {
+      throw new Error(unknownCommandMessage(command));
+    }
+    console.log(help);
     return 0;
   }
   if (opts.version) {
@@ -853,7 +925,7 @@ async function main(argv) {
     }
     const help = commandHelp(target);
     if (!help) {
-      throw new Error(`Unknown command: ${target}`);
+      throw new Error(unknownCommandMessage(target));
     }
     console.log(help);
     return 0;
@@ -914,7 +986,7 @@ async function main(argv) {
     return runToolchain(target, opts);
   }
   if (command !== 'generate-yail') {
-    throw new Error(`Unknown command: ${command}\n\n${usage()}`);
+    throw new Error(unknownCommandMessage(command));
   }
 
   const { scmPath } = resolveTarget(target, opts);
@@ -1319,11 +1391,9 @@ async function runImport(target, opts) {
 }
 
 async function runBuild(target, opts) {
-  if (!target) {
-    throw new Error('build requires a project directory or .aia archive');
-  }
+  const buildTarget = target || '.';
   const result = await buildProject({
-    target,
+    target: buildTarget,
     ext: opts.buildExt || 'apk',
     outPath: opts.out,
     keystorePath: opts.keystore,

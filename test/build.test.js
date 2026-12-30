@@ -17,10 +17,12 @@ const { validateToolchainDir, toolchainFingerprint } = require('../src/toolchain
 const { exportAia } = require('../src/archive');
 const { createZip, readZip } = require('../src/zip');
 
-function runCli(args) {
+function runCli(args, options = {}) {
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: 'utf8',
     timeout: 120000,
+    cwd: options.cwd,
+    env: options.env || process.env,
   });
 }
 
@@ -39,6 +41,40 @@ function makeFakeToolchain(root) {
   fs.mkdirSync(libDir, { recursive: true });
   fs.writeFileSync(path.join(libDir, 'BuildServer.jar'), 'fake-buildserver-jar');
   return root;
+}
+
+function makeFakeJava(root) {
+  const binDir = path.join(root, 'bin');
+  fs.mkdirSync(binDir, { recursive: true });
+  const stubPath = path.join(binDir, 'fake-java.js');
+  const javaPath = path.join(binDir, 'java');
+  const quote = (value) => `'${String(value).replace(/'/g, `'\\''`)}'`;
+  fs.writeFileSync(
+    stubPath,
+    [
+      "'use strict';",
+      "const fs = require('fs');",
+      "const path = require('path');",
+      'const args = process.argv.slice(2);',
+      'const value = (flag) => args[args.indexOf(flag) + 1];',
+      "const outputDir = value('--outputDir');",
+      "const ext = value('--ext');",
+      "const inputZipFile = value('--inputZipFile');",
+      "if (!outputDir || !ext || !inputZipFile || !fs.existsSync(inputZipFile)) {",
+      "  console.error('fake java: missing buildserver arguments');",
+      '  process.exit(2);',
+      '}',
+      'fs.mkdirSync(outputDir, { recursive: true });',
+      "fs.writeFileSync(path.join(outputDir, `fake.${ext}`), 'FAKE-DEFAULT-TARGET-ARTIFACT');",
+      '',
+    ].join('\n')
+  );
+  fs.writeFileSync(
+    javaPath,
+    ['#!/bin/sh', `exec ${quote(process.execPath)} ${quote(stubPath)} "$@"`, ''].join('\n')
+  );
+  fs.chmodSync(javaPath, 0o755);
+  return javaPath;
 }
 
 function makeMockRunner(options = {}) {
@@ -605,16 +641,16 @@ test('buildProject injects --keystore into the temporary .aia and never passes i
   );
 });
 
-test('CLI build command exposes help, rejects missing target, and surfaces actionable errors', () => {
+test('CLI build command defaults to the current directory and surfaces actionable errors', () => {
   const help = runCli(['--help']);
   assert.equal(help.status, 0, help.stderr);
-  assert.match(help.stdout, /ai2cli build <project-dir \| \.aia>/);
+  assert.match(help.stdout, /ai2cli build \[<project-dir \| \.aia>\]/);
   assert.match(help.stdout, /--apk/);
   assert.match(help.stdout, /--aab/);
 
-  const missing = runCli(['build']);
-  assert.notEqual(missing.status, 0);
-  assert.match(missing.stderr, /build requires/i);
+  const buildHelp = runCli(['help', 'build']);
+  assert.equal(buildHelp.status, 0, buildHelp.stderr);
+  assert.match(buildHelp.stdout, /target defaults to the current directory/i);
 
   const tmp = makeTemp();
   const invalid = copySample(tmp);
@@ -623,7 +659,7 @@ test('CLI build command exposes help, rejects missing target, and surfaces actio
     '<xml><block>'
   );
   const invalidOut = path.join(tmp, 'invalid.apk');
-  const refused = runCli(['build', invalid, '--out', invalidOut]);
+  const refused = runCli(['build', '--out', invalidOut], { cwd: invalid });
   assert.notEqual(refused.status, 0);
   assert.match(refused.stderr, /Project validation failed/i);
   assert.equal(fs.existsSync(invalidOut), false);
@@ -645,3 +681,31 @@ test('CLI build command exposes help, rejects missing target, and surfaces actio
   assert.match(noToolchain.stderr, /toolchain install/i);
   assert.equal(/^\s+at\s/m.test(noToolchain.stderr), false);
 });
+
+test(
+  'CLI build with no target builds the current directory and writes the default output there',
+  { skip: process.platform === 'win32' ? 'fake Java executable is a POSIX shell script' : false },
+  () => {
+    const tmp = makeTemp();
+    const project = copySample(tmp);
+    const toolchainDir = makeFakeToolchain(path.join(tmp, 'toolchain'));
+    const fakeJava = makeFakeJava(path.join(tmp, 'fake-jdk'));
+    const dexCacheDir = path.join(tmp, 'dex-cache');
+    const expectedOut = path.join(project, 'clock.apk');
+
+    const result = runCli(
+      ['build', '--apk', '--toolchain', toolchainDir, '--dex-cache', dexCacheDir],
+      {
+        cwd: project,
+        env: { ...process.env, AI2CLI_JAVA: fakeJava },
+      }
+    );
+
+    assert.equal(result.status, 0, result.stderr || result.stdout);
+    assert.ok(result.stdout.includes(`Built ${expectedOut}`), result.stdout);
+    assert.match(result.stdout, /input: validated project directory/);
+    assert.match(result.stdout, /project: clock/);
+    assert.equal(fs.readFileSync(expectedOut, 'utf8'), 'FAKE-DEFAULT-TARGET-ARTIFACT');
+    assert.equal(fs.existsSync(path.join(project, 'android.keystore')), false);
+  }
+);

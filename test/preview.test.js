@@ -15,6 +15,7 @@ const {
   hmacSha1Hex,
   quoteUnicode,
   PROTECT_ENUM_ANDROID,
+  readBody,
 } = require('../src/preview-companion');
 
 const ROOT = path.resolve(__dirname, '..');
@@ -75,6 +76,8 @@ function startMockCompanion({
     maxActiveValues: 0,
     valuesRequests: 0,
     valuesAborted: 0,
+    valuesSocketsClosed: 0,
+    heldValuesSockets: [],
     failNextNewblocks: false,
     failNextValues: false,
     holdVersionMs,
@@ -210,6 +213,11 @@ function startMockCompanion({
         }
         let values = state.valuesPending.splice(0);
         if (values.length === 0 && holdValuesMs > 0) {
+          const heldSocket = req.socket;
+          state.heldValuesSockets.push(heldSocket);
+          heldSocket.once('close', () => {
+            state.valuesSocketsClosed++;
+          });
           values = await new Promise((resolve) => {
             let settled = false;
             const finish = (result) => {
@@ -916,6 +924,12 @@ test('preview bridge compiles .ai2 edits into one rebuild/push and keeps last go
     await waitFor(() => mock.state.posts.length >= 1, { label: 'initial .ai2 push' });
     assert.equal(bridge.state.revision, 1);
     const postsBefore = mock.state.posts.length;
+    const originalRebuild = bridge.rebuild.bind(bridge);
+    let rebuildCalls = 0;
+    bridge.rebuild = async (...args) => {
+      rebuildCalls++;
+      return originalRebuild(...args);
+    };
 
     const logic = fs.readFileSync(logicPath, 'utf8');
     fs.writeFileSync(
@@ -924,6 +938,7 @@ test('preview bridge compiles .ai2 edits into one rebuild/push and keeps last go
     );
     await waitFor(() => bridge.state.revision === 2, { label: '.ai2 recompile' });
     await waitFor(() => mock.state.posts.length > postsBefore, { label: '.ai2 push' });
+    assert.equal(rebuildCalls, 1, '.ai2 edit triggers one rebuild');
     assert.match(mock.state.posts[mock.state.posts.length - 1].code, /Count: live/);
     assert.match(fs.readFileSync(bkyPath, 'utf8'), /Count: live/);
 
@@ -931,6 +946,7 @@ test('preview bridge compiles .ai2 edits into one rebuild/push and keeps last go
     await new Promise((resolve) => setTimeout(resolve, 400));
     assert.equal(bridge.state.revision, 2);
     assert.equal(mock.state.posts.length, postsBefore + 1);
+    assert.equal(rebuildCalls, 1, 'generated .scm/.bky writes do not trigger another rebuild');
 
     const goodYail = bridge.yail;
     fs.writeFileSync(logicPath, 'var broken = (\n');
@@ -940,6 +956,9 @@ test('preview bridge compiles .ai2 edits into one rebuild/push and keeps last go
     assert.equal(bridge.state.revision, 2);
     assert.equal(bridge.yail, goodYail);
     assert.equal(mock.state.posts.length, postsBefore + 1);
+    const yailResponse = await fetch(`${bridge.url}/preview/yail`);
+    assert.equal(yailResponse.status, 200);
+    assert.equal(await yailResponse.text(), goodYail);
 
     fs.writeFileSync(
       logicPath,
@@ -1150,7 +1169,15 @@ test('preview bridge aborts an in-flight /_values poll promptly on stop', async 
   try {
     await bridge.start();
     await waitFor(() => mock.state.posts.length >= 1, { label: 'initial push' });
-    await waitFor(() => mock.state.activeValues >= 1, { label: 'held /_values poll' });
+    await waitFor(
+      () => mock.state.activeValues >= 1 && mock.state.valuesWaiters.length >= 1,
+      { label: 'held /_values poll' }
+    );
+    assert.equal(mock.state.valuesSocketsClosed, 0, 'held poll socket is open before stop');
+    assert.ok(
+      mock.state.heldValuesSockets.length >= 1 && mock.state.heldValuesSockets.every((s) => !s.destroyed),
+      'mock holds an open /_values socket'
+    );
 
     const started = Date.now();
     await bridge.stop();
@@ -1161,6 +1188,15 @@ test('preview bridge aborts an in-flight /_values poll promptly on stop', async 
       timeoutMs: 2000,
       intervalMs: 20,
     });
+    await waitFor(() => mock.state.valuesSocketsClosed >= 1, {
+      label: 'held /_values socket closed',
+      timeoutMs: 2000,
+      intervalMs: 20,
+    });
+    assert.ok(
+      mock.state.heldValuesSockets.every((socket) => socket.destroyed),
+      'the held /_values socket is closed after stop()'
+    );
   } finally {
     await bridge.stop();
     await mock.close();
@@ -1351,6 +1387,31 @@ test('preview bridge rejects cross-origin browser requests and wildcard CORS', a
       body: JSON.stringify({ screen: 'Screen1' }),
     });
     assert.equal(screen.status, 403);
+    assert.equal(bridge.state.screen, 'Screen1', 'cross-origin screen switch is rejected');
+
+    const stateSeqBeforeRendezvous = bridge.state.stateSeq;
+    const rendezvous = await fetch(`${bridge.url}/rendezvous/`, {
+      method: 'POST',
+      headers: { ...evilHeaders, 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: new URLSearchParams({
+        key: sha1Hex(bridge.sessionCode),
+        ipaddr: '127.0.0.1',
+        port: '8001',
+      }).toString(),
+    });
+    assert.equal(rendezvous.status, 403);
+    assert.equal(
+      bridge.registrations.size,
+      0,
+      'cross-origin rendezvous must not register a Companion'
+    );
+    assert.equal(bridge.state.companionRegistration, null);
+    assert.equal(bridge.state.stateSeq, stateSeqBeforeRendezvous);
+    const rendezvousGet = await fetch(
+      `${bridge.url}/rendezvous/${sha1Hex(bridge.sessionCode)}`,
+      { headers: evilHeaders }
+    );
+    assert.equal(rendezvousGet.status, 403);
 
     // Same-origin browser requests remain usable without wildcard CORS.
     const sameOrigin = await fetch(`${bridge.url}/preview/state`, {
@@ -1763,18 +1824,123 @@ test('preview bridge rejects symlinked assets that resolve outside assetsDir', a
   const outside = fs.mkdtempSync(path.join(os.tmpdir(), 'ai2cli-asset-outside-'));
   const secret = path.join(outside, 'secret.txt');
   fs.writeFileSync(secret, 'outside-secret');
-  fs.symlinkSync(secret, path.join(project.assetsDir, 'escape.txt'), 'file');
+  const symlinkPath = path.join(project.assetsDir, 'escape.txt');
+  fs.symlinkSync(secret, symlinkPath, 'file');
   const bridge = createTestBridge(project, null, { push: false });
+  const realpathCalls = [];
+  const readCalls = [];
+  const realRealpathSync = fs.realpathSync;
+  const originalReadMethods = new Map();
+  for (const name of ['createReadStream', 'readFileSync', 'readFile', 'openSync', 'open']) {
+    originalReadMethods.set(name, fs[name]);
+    fs[name] = function (...args) {
+      const target = args[0];
+      if (typeof target === 'string' || Buffer.isBuffer(target)) {
+        readCalls.push({ method: name, path: path.resolve(String(target)) });
+      }
+      return originalReadMethods.get(name).apply(fs, args);
+    };
+  }
+  fs.realpathSync = function (...args) {
+    if (typeof args[0] === 'string') {
+      realpathCalls.push(path.resolve(args[0]));
+    }
+    return realRealpathSync.apply(fs, args);
+  };
   try {
     await bridge.start();
+    const resolvedSymlinkPath = path.resolve(symlinkPath);
+    const resolvedSecret = path.resolve(secret);
+    const realRoot = realRealpathSync(project.assetsDir);
+    const realSecret = realRealpathSync(secret);
+    assert.ok(
+      path.relative(realRoot, realSecret).startsWith(`..${path.sep}`),
+      'fixture symlink resolves outside the assets root via realpath'
+    );
+    realpathCalls.length = 0;
+    readCalls.length = 0;
     const direct = await fetch(`${bridge.url}/assets/escape.txt`);
     assert.equal(direct.status, 403);
     assert.ok(!(await direct.text()).includes('outside-secret'));
     const ode = await fetch(`${bridge.url}/ode/download/file/clock/escape.txt`);
     assert.equal(ode.status, 403);
+    assert.ok(
+      realpathCalls.includes(path.resolve(project.assetsDir)),
+      'realpath comparison checked the assets root'
+    );
+    assert.ok(
+      realpathCalls.includes(resolvedSymlinkPath),
+      'realpath comparison resolved the requested symlink target'
+    );
+    assert.deepEqual(
+      readCalls.filter(
+        (call) => call.path === resolvedSecret || call.path === resolvedSymlinkPath
+      ),
+      [],
+      'rejected symlink and its outside target are never read'
+    );
   } finally {
+    fs.realpathSync = realRealpathSync;
+    for (const [name, original] of originalReadMethods) {
+      fs[name] = original;
+    }
     await bridge.stop();
     fs.rmSync(outside, { recursive: true, force: true });
+  }
+});
+
+test('preview bridge maps oversized /rendezvous request bodies to 413', async () => {
+  const project = copySampleProject();
+  const bridge = createTestBridge(project, null, { push: false });
+  try {
+    await bridge.start();
+    const response = await fetch(`${bridge.url}/rendezvous/`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: `key=${'a'.repeat(70 * 1024)}`,
+    });
+    assert.equal(response.status, 413);
+    const payload = await response.json();
+    assert.match(payload.error, /too large/i);
+    assert.equal(bridge.registrations.size, 0);
+    // The handler must survive the oversized request and keep serving.
+    const state = await fetch(`${bridge.url}/preview/state`);
+    assert.equal(state.status, 200);
+  } finally {
+    await bridge.stop();
+  }
+});
+
+test('readBody maps oversized bodies to 413 so handlers can still respond', async () => {
+  const server = http.createServer(async (req, res) => {
+    try {
+      await readBody(req, 1024);
+      res.writeHead(200, { 'Content-Type': 'text/plain' });
+      res.end('ok');
+    } catch (err) {
+      res.writeHead(err.statusCode || 500, { 'Content-Type': 'text/plain' });
+      res.end(err.message);
+    }
+  });
+  await new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', resolve);
+  });
+  try {
+    const port = server.address().port;
+    const response = await fetch(`http://127.0.0.1:${port}/`, {
+      method: 'POST',
+      body: 'x'.repeat(4096),
+    });
+    assert.equal(response.status, 413);
+    assert.match(await response.text(), /too large/i);
+  } finally {
+    await new Promise((resolve) => {
+      server.close(resolve);
+      if (typeof server.closeAllConnections === 'function') {
+        server.closeAllConnections();
+      }
+    });
   }
 });
 

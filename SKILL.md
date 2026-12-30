@@ -73,10 +73,11 @@ unfamiliar syntax, merge rules, or error details.
    node bin/ai2cli.js export <project-dir> --out app.aia
    node bin/ai2cli.js import app.aia --out <new-project-dir>
    node bin/ai2cli.js toolchain install --sdk <android-sdk-or-payload>  # once
-   node bin/ai2cli.js build <project-dir | .aia> --apk --out app.apk
+   node bin/ai2cli.js build [<project-dir | .aia>] --apk --out app.apk
    ```
 
-   Builds are release-only; routine iteration stops at preview/validation/lint.
+   Builds are release-only; routine iteration stops at preview/validation/lint. When no target
+   is given, `build` defaults to the current directory.
    `toolchain install` downloads/verifies the pinned OSS buildserver and attaches an
    external Android SDK payload (never redistributed by ai2cli); builds stay offline
    after install (`--from <archive>` works when no published release entry exists yet).

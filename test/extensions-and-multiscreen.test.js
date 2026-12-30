@@ -10,7 +10,7 @@ const net = require('net');
 const { spawn, spawnSync } = require('child_process');
 const { createZip, readZip } = require('../src/zip');
 const { parseScm } = require('../src/scm');
-const { hmacSha1Hex } = require('../src/preview-companion');
+const { hmacSha1Hex, loadCompanionExtensions } = require('../src/preview-companion');
 
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'ai2cli.js');
@@ -333,6 +333,49 @@ async function startMockCompanion({ hmacKey = 'emulator' } = {}) {
         }
       }),
   };
+}
+
+function startExtensionServer(respond) {
+  const requests = [];
+  const server = http.createServer(async (req, res) => {
+    const url = new URL(req.url, 'http://localhost');
+    if (req.method === 'GET' && url.pathname === '/_extensions') {
+      const extensions = url.searchParams.get('extensions');
+      requests.push(extensions);
+      try {
+        const reply = await respond(extensions);
+        if (res.destroyed || res.writableEnded) {
+          return;
+        }
+        res.writeHead(reply.status || 200, { 'Content-Type': 'text/plain' });
+        res.end(reply.body === undefined ? '' : reply.body);
+      } catch (err) {
+        if (!res.headersSent) {
+          res.writeHead(500, { 'Content-Type': 'text/plain' });
+        }
+        res.end(String(err && err.message ? err.message : err));
+      }
+      return;
+    }
+    res.writeHead(404, { 'Content-Type': 'text/plain' });
+    res.end('not found');
+  });
+  return new Promise((resolve, reject) => {
+    server.once('error', reject);
+    server.listen(0, '127.0.0.1', () => {
+      resolve({
+        url: `http://127.0.0.1:${server.address().port}`,
+        requests,
+        close: () =>
+          new Promise((done) => {
+            server.close(() => done());
+            if (typeof server.closeAllConnections === 'function') {
+              server.closeAllConnections();
+            }
+          }),
+      });
+    });
+  });
 }
 
 async function waitFor(predicate, { timeoutMs = 20000, intervalMs = 50, label = 'condition' } = {}) {
@@ -690,4 +733,67 @@ test('preview CLI supports multi-screen switching, extension loading, and live C
     body: JSON.stringify({ screen: 'DoesNotExist' }),
   });
   assert.equal(missingScreen.status, 404);
+});
+
+test('preview /_extensions accepts the comma extension encoding', async () => {
+  const names = ['com.example.synth.SyntheticExt', 'com.example.other.OtherExt'];
+  for (const body of ['OK', JSON.stringify({ status: 'OK' }), JSON.stringify({ ok: true })]) {
+    const server = await startExtensionServer(() => ({ status: 200, body }));
+    try {
+      await loadCompanionExtensions(server.url, names);
+      assert.deepEqual(server.requests, [names.join(',')]);
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test('preview /_extensions falls back to the JSON array encoding when the comma form is rejected', async () => {
+  const types = ['com.example.synth.SyntheticExt', 'com.example.other.OtherExt'];
+  const packages = ['com.example.synth', 'com.example.other'];
+  const commaRejections = [
+    { status: 400, body: 'bad request' },
+    { status: 200, body: 'NOTOK' },
+  ];
+  for (const rejection of commaRejections) {
+    const server = await startExtensionServer((value) => {
+      if (value.startsWith('[')) {
+        return { status: 200, body: JSON.stringify({ status: 'OK' }) };
+      }
+      return rejection;
+    });
+    try {
+      await loadCompanionExtensions(server.url, types, { fallbackNames: packages });
+      assert.equal(server.requests.length, 2);
+      assert.equal(server.requests[0], types.join(','));
+      assert.equal(server.requests[1], JSON.stringify(packages));
+    } finally {
+      await server.close();
+    }
+  }
+});
+
+test('preview /_extensions reports an error when both encodings are rejected', async () => {
+  const server = await startExtensionServer((value) => {
+    if (value.startsWith('[')) {
+      return { status: 200, body: JSON.stringify({ status: 'BAD', message: 'unsupported' }) };
+    }
+    return { status: 400, body: 'bad request' };
+  });
+  try {
+    await assert.rejects(
+      loadCompanionExtensions(
+        server.url,
+        ['com.example.synth.SyntheticExt'],
+        { fallbackNames: ['com.example.synth'] }
+      ),
+      /Companion \/_extensions failed for com\.example\.synth\.SyntheticExt: HTTP 200/
+    );
+    assert.deepEqual(server.requests, [
+      'com.example.synth.SyntheticExt',
+      JSON.stringify(['com.example.synth']),
+    ]);
+  } finally {
+    await server.close();
+  }
 });

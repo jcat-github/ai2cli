@@ -38,6 +38,7 @@
     "vendor/",
     "scripts/",
     "docs/",
+    "!docs/ROADMAP.md",
     "examples/sample-project/",
     "README.md",
     "SKILL.md",

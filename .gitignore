@@ -20,5 +20,6 @@ tmp/
 *.tgz
 examples/ran-meng-hao/
 examples/simple-clicker/
+docs/ROADMAP.md
 .DS_Store
 Thumbs.db

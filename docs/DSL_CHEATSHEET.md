@@ -45,7 +45,7 @@ node bin/ai2cli.js preview <project-dir> --lan --port 8000
 # Package / build
 node bin/ai2cli.js export <project-dir> --out app.aia
 node bin/ai2cli.js import app.aia --out <new-project-dir>
-node bin/ai2cli.js build <project-dir | .aia> --apk --out app.apk
+node bin/ai2cli.js build [<project-dir | .aia>] --apk --out app.apk
 
 # Per-command help
 node bin/ai2cli.js help preview
@@ -57,7 +57,7 @@ screen. Generated `.scm` files target the hosted App Inventor `YaVersion`
 (`239` by default); pass `--ya-version <n>` to `compile`, `init`, or
 `add-screen` to target another deployment. `validate` and `lint` never write
 `.yail` files. `lint --strict` fails on warnings; `validate --strict` does the
-same.
+same. `build` defaults its target to the current directory when omitted.
 
 ## Project layout
 

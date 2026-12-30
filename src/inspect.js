@@ -357,7 +357,7 @@ function formatSummaryLine(screen) {
     .filter((entry) => entry.kind === 'procedure')
     .map((entry) => entry.name)
     .join(',');
-  return `${screen.name}:${componentCount}/${events}/${procedures}`;
+  return `${screen.name}: components=${componentCount} events=${events} procedures=${procedures}`;
 }
 
 function buildInspectJson(projectInfo, screens, options) {
@@ -856,12 +856,27 @@ function runDoctor(options = {}) {
   lines.push(...vendor.lines);
   const coreOk = nodeOk && Object.values(vendor.checks).every(Boolean);
 
+  const optionalStart = lines.length;
   checkAdb(options, lines);
   checkBuildToolchain(options, lines);
+  const optionalMissing = [];
+  for (const line of lines.slice(optionalStart)) {
+    if (!line.startsWith('[MISSING] ')) {
+      continue;
+    }
+    const label = line.slice('[MISSING] '.length).split(':')[0].trim();
+    if (label && !optionalMissing.includes(label)) {
+      optionalMissing.push(label);
+    }
+  }
+  const optionalNote =
+    optionalMissing.length > 0
+      ? `; optional tools missing: ${optionalMissing.join(', ')}`
+      : '; optional tools ready';
   lines.push(
     coreOk
-      ? 'Result: OK (core Node/vendor checks passed)'
-      : 'Result: FAILED (core Node/vendor checks failed)'
+      ? `Result: OK (core Node/vendor checks passed${optionalNote})`
+      : `Result: FAILED (core Node/vendor checks failed${optionalNote})`
   );
   return {
     ok: coreOk,

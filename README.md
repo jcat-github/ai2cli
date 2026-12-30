@@ -1,160 +1,54 @@
 # ai2cli
 
-**ai2cli** is a local-first CLI and AI-agent toolchain for MIT App Inventor projects. It creates,
-inspects, edits, validates, lints, generates, previews, packages, and release-builds App Inventor
-apps entirely from local `.scm`, `.bky`, `project.properties`, and `assets/` files—no hosted App
-Inventor editor, Google login, or browser session required.
+Build MIT App Inventor apps from files on your computer—no hosted editor and no Google login—for humans and coding agents.
 
-Built for both humans and coding agents, `ai2cli` provides deterministic offline commands, exact
-component schemas (`describe`), semantic lint rules (`lint`), dry-run validation, and a reusable
-agent workflow in [`SKILL.md`](https://github.com/jcat-github/ai2cli/blob/main/SKILL.md). Routine development stays local and fast; APK/AAB builds
-are release-only and use a pinned upstream Java buildserver.
-
-For a compact command and `.ai2` syntax overview, see
-[`docs/DSL_CHEATSHEET.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/DSL_CHEATSHEET.md).
-
-![Scientific Calculator demo running on Android](https://raw.githubusercontent.com/jcat-github/ai2cli/main/examples/scientific-calculator/screenshot.png)
-
-Working examples live in the GitHub repository's [`examples/`](https://github.com/jcat-github/ai2cli/tree/main/examples) directory:
-a full 1,970-block Scientific Calculator in
-[`examples/scientific-calculator/`](https://github.com/jcat-github/ai2cli/tree/main/examples/scientific-calculator)
-and a minimal Clock project in
-[`examples/sample-project/`](https://github.com/jcat-github/ai2cli/tree/main/examples/sample-project) (the sample project is
-also bundled with the npm package).
-
-Use it to:
-
-- **Scaffold** projects, screens, assets, and extensions: `init`, `add-screen`, `add-asset`,
-  `add-extension`
-- **Inspect** projects without reading raw JSON/XML: `tree` (alias `inspect`)
-- **Validate and generate YAIL** offline: `validate`, `generate-yail`
-- **Lint semantic pitfalls** offline before device testing: `lint` (also reported as warnings by `validate`)
-- **Look up component schemas** before writing files: `describe`
-- **Live-preview** on a real Android device running MIT AI2 Companion: `preview`
-- **Import/export `.aia` archives**: `import`, `export`
-- **Check your environment**: `doctor`
-- **Build release artifacts** with the pinned upstream buildserver: `build`
-
-The routine workflow is **edit → validate/lint → preview**. Fix validation errors and semantic
-lint warnings before launching preview. APK/AAB builds are release-only and are not part of the
-per-change loop.
-
-## Installation
-
-### Requirements
-
-- **Node.js 18+**
-- `linkedom` (default headless DOM runtime), plus `jsdom` and `playwright-core` fallbacks
-  (installed with `npm install`)
-- For phone preview: an Android device with **USB debugging** enabled and the official **MIT AI2
-  Companion** installed by you (`edu.mit.appinventor.aicompanion3`), plus `adb` for the `--usb`
-  helper. This project does not vendor the Companion APK or MIT branding.
-- For release builds: a **JDK** (17 tested). Git and Apache Ant are not required for installed
-  toolchains; Ant is only for maintainers rebuilding the toolchain from source. The build
-  invocation itself is offline.
-
-### Install from a checkout
-
-```sh
-git clone git@github.com:jcat-github/ai2cli.git
-cd ai2cli
-npm install
-npm link
-ai2cli --help
-```
-
-`npm link` registers the `ai2cli` command in the npm global prefix using the checkout's installed
-dependencies. Re-run `npm link` after moving the checkout.
-
-### Install from npm
+## Install
 
 ```sh
 npm install -g @chakyu51/ai2cli
-ai2cli --help
-```
-
-### Install from a local tarball
-
-No npm publish is required. Build and install the package locally:
-
-```sh
-cd ai2cli
-npm pack
-npm install --prefix /tmp/ai2cli-pkg-test ./chakyu51-ai2cli-0.1.0.tgz
-/tmp/ai2cli-pkg-test/node_modules/.bin/ai2cli --help
-```
-
-The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/`, `examples/sample-project/`,
-`README.md`, `SKILL.md`, `LICENSE`, and
-`THIRD_PARTY_NOTICES.md`; it excludes `.toolchain/`, `node_modules/`, `test/`, and temporary
-files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from the local cache or
-registry. Inspect the archive with:
-
-```sh
-tar -tzf chakyu51-ai2cli-0.1.0.tgz
-```
-
-### Verify the install
-
-```sh
 ai2cli doctor
 ```
 
-`doctor` runs read-only checks and exits `0` when core Node.js and vendored metadata checks pass.
-Optional tooling (`adb`, Companion, JDK, Ant, the buildserver toolchain) is reported as `READY` or
-`MISSING` with setup hints.
+Requires **Node.js 18+**. Release builds need a **JDK**; live phone preview needs **USB debugging**, the official **MIT AI2 Companion**, and `adb`. npm installs runtime dependencies, and this project does not bundle the Companion app or MIT branding.
+
+`ai2cli doctor` checks your setup and reports optional tools as `READY` or `MISSING` with setup hints.
 
 ## Quickstart
 
 ```sh
-# Install from a checkout (see Installation for tarball and npm-link details)
-npm install
-npm link
-
-# 1. Create a new project
+# Create a new project
 ai2cli init ~/apps/MyApp --name MyApp
 cd ~/apps/MyApp
 
-# 2. Look up component metadata before editing files
-ai2cli describe
+# Look up a component before editing
 ai2cli describe Button
 
-# 3. Add another screen and an asset
-ai2cli add-screen SettingsScreen --root .
-ai2cli add-asset ~/Pictures/logo.png --root . --name logo.png
-
-# 4. Inspect, lint, and validate after every edit
+# Inspect, validate, and lint after every edit
 ai2cli tree .
 ai2cli validate .
 ai2cli lint .
 
-# 5. Generate app-mode YAIL locally
-ai2cli generate-yail .
-
-# 6. Preview on a USB-connected Android device
+# Preview on a USB-connected Android phone
 ai2cli preview . --usb
-
-# 7. Package an .aia for sharing or buildserver input
-ai2cli export . --out /tmp/MyApp.aia
-
-# 8. Release-only build (one-time toolchain + Android SDK payload install)
-ai2cli toolchain install --sdk /path/to/android-sdk-or-sdk-payload
-ai2cli build . --apk --out /tmp/MyApp.apk
-ai2cli build . --aab --out /tmp/MyApp.aab
 ```
 
-Edit `src/<package-path>/Screen1.scm` (components/properties) and `Screen1.bky` (blocks) using the
-schemas from `ai2cli describe <Component>` and
-[`docs/AUTHORING_GUIDE.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/AUTHORING_GUIDE.md). `validate` checks every screen, `.bky`
-binding, and referenced asset, performs a dry-run YAIL generation, and prints semantic `lint`
-warnings. `lint` checks common logic, layout, and dead-code pitfalls without generating YAIL or
-touching a device. `preview` watches the project and live-reloads a connected Companion without
-building an APK.
+Edit your app as text files with any editor or coding agent. `validate` and `lint` catch mistakes on your computer before you run the app. `preview` live-reloads your changes on your phone, so you do not need to build an APK for every change.
 
-`export` packages fresh app-mode YAIL for every screen. `build` is release-only: run
-`ai2cli toolchain install` once to acquire the pinned OSS buildserver and attach an external
-Android SDK payload, then build offline. See [Release builds](#release-builds) for toolchain
-requirements and flags.
+## Proof
+
+![Scientific Calculator demo running on Android](https://raw.githubusercontent.com/jcat-github/ai2cli/main/examples/scientific-calculator/screenshot.png)
+
+The full 1,970-block Scientific Calculator example is in [`examples/scientific-calculator/`](https://github.com/jcat-github/ai2cli/tree/main/examples/scientific-calculator).
+
+## Why ai2cli
+
+- **Your app is just text**: Edit your project in any editor or with a coding agent, with no browser block-dragging.
+- **Built for coding agents**: Get exact details about every component, catch mistakes early, and use `--json` output so agents can work without guessing.
+- **Everything runs locally**: Export a standard MIT App Inventor project at any time, and build offline APK or AAB files when you release.
+
+## Commands at a glance
+
+`init` · `add-screen` · `add-asset` · `add-extension` · `compile` · `fmt` · `tree` · `validate` · `lint` · `generate-yail` · `describe` · `preview` · `export` · `import` · `toolchain install` · `build` · `doctor` · `help` — see the [full command table](https://github.com/jcat-github/ai2cli/blob/main/README.md#commands) below.
 
 ## Project layout
 
@@ -198,7 +92,7 @@ theme=Classic
   unless `--force` is passed and writes through a temporary file.
 - `add-extension` safely unpacks a `.aix` archive into `assets/external_comps/<package>/` after
   rejecting zip-slip/unsafe entries and verifying a `components.json`/`component.json` descriptor
-  and a `classes.jar`/`AndroidRuntime.jar` runtime jar; see [Extensions](#extensions-aix).
+  and a `classes.jar`/`AndroidRuntime.jar` runtime jar; see [Extensions](https://github.com/jcat-github/ai2cli/blob/main/README.md#extensions-aix).
 
 ## Commands
 
@@ -208,6 +102,7 @@ theme=Classic
 | `ai2cli add-screen <ScreenName> --root <project>` | Add a screen using the project's package path |
 | `ai2cli add-asset <file> --root <project> [--name <targetName>] [--force]` | Add an asset safely under `assets/` (refuses overwrite without `--force`) |
 | `ai2cli add-extension <file.aix> --root <project>` | Safely install an external component package |
+| `ai2cli compile <project-dir \| file.ai2> [options]` | Compile `.ai2` DSL modules to canonical `.scm`/`.bky`, then validate and lint (`--strict`, `--package`, `--ya-version`, `--runtime`, `--verbose`) |
 | `ai2cli fmt <project-dir \| file.ai2> [--check]` | Format `.ai2` sources canonically; `--check` reports drift without writing |
 | `ai2cli tree <project-dir \| .scm \| .ai2>` (alias `inspect`) | Print component hierarchy and top-level block summary (`--summary`, `--screen`, `--depth`, `--no-props`, `--json`) |
 | `ai2cli validate <project-dir \| .scm \| .ai2>` (alias `check`) | Static checks plus dry-run YAIL generation (`--strict`, `--json`, `--quiet`) |
@@ -218,7 +113,7 @@ theme=Classic
 | `ai2cli export <project-dir> [--out <file.aia>] [--no-yail]` | Package a deterministic `.aia` |
 | `ai2cli import <file.aia> --out <project-dir>` | Safely unpack and validate an `.aia` |
 | `ai2cli toolchain install [--variant apk \| full] [--sdk <dir>] [--from <archive.zip>] [--dir <cache>]` | Install the pinned OSS buildserver toolchain and attach an external Android SDK payload (`--aab` selects the full variant) |
-| `ai2cli build <project-dir \| .aia> [--apk \| --aab]` | Release-only build via the upstream buildserver |
+| `ai2cli build [<project-dir \| .aia>] [--apk \| --aab]` | Release-only build via the upstream buildserver (defaults to the current directory) |
 | `ai2cli doctor [options]` | Read-only environment readiness check |
 | `ai2cli help <command>`, `ai2cli <command> --help` | Per-command help |
 | `ai2cli --help`, `ai2cli --version` | Usage and pinned upstream version |
@@ -228,8 +123,8 @@ theme=Classic
 Commands that take a `<target>` accept:
 
 - a `.scm` file (its sibling `.bky` and `.yail` are used by default),
-- a `.ai2` source file (for `validate`, `lint`, `tree`/`inspect`, `describe --root`, and
-  `preview`), or
+- a `.ai2` source file (for `compile`, `fmt`, `validate`, `lint`, `tree`/`inspect`,
+  `describe --root`, and `preview`), or
 - a project directory (screens are searched under `src/`), or
 - a screen name such as `Screen1` with `--root <dir>`.
 
@@ -257,7 +152,7 @@ properties such as `Title`, `Text`, `Hint`, `Picture`, `Source`) plus top-level 
 
 Optional projections keep output compact without changing the default:
 
-- `--summary` prints one compact line per screen (`Name:components/events/procedures`).
+- `--summary` prints one compact self-describing line per screen (`Name: components=N events=... procedures=...`).
 - `--screen <Name>` filters to one screen.
 - `--depth <n>` limits component nesting (`0` = screen root only).
 - `--no-props` omits identifying properties.
@@ -480,7 +375,7 @@ monitored: the bridge follows the screen stack, switches the active screen, and 
 screen's YAIL so multi-screen navigation runs without restarting the bridge. Companion
 `/_getversion` and `/_extensions` responses are reported in the bridge state/logs as well.
 
-For an opt-in, offline verification harness and the USB direct / LAN Legacy smoke
+For the offline verification harness and the USB direct / LAN Legacy smoke
 checklists (including expected logs and `companion.pollHealthy` / `companion.connected`
 state), run:
 
@@ -490,10 +385,11 @@ node scripts/verify-preview-companion.js
 
 The harness defaults to a protocol-faithful mock Companion (HMAC/seq checks, blocking
 `/_values`, bounded session pool) and has an explicit `--real` / `--companion-url` mode for
-a device you configured. It is not part of default tests/CI.
+a device you configured. Mock mode runs in CI on every PR; real-device mode is opt-in and
+never runs in default tests/CI.
 
 See [`docs/COMPANION_PROTOCOL.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md) for protocol details and
-[the smoke checklists](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md#7-smoke-checklists-and-opt-in-harness).
+[the smoke checklists](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md#7-smoke-checklists-and-verification-harness).
 
 ## Import and export `.aia`
 
@@ -605,10 +501,12 @@ actionable message instead.
 ### Build
 
 ```sh
+ai2cli build --apk --out /tmp/MyApp.apk
 ai2cli build <project-dir | .aia> --apk --out /tmp/MyApp.apk
 ai2cli build <project-dir | .aia> --aab --out /tmp/MyApp.aab
 ```
 
+- The target is optional and defaults to the current directory when run inside a project.
 - Project-directory input is validated first, then exported to a temporary `.aia` with fresh
   app-mode YAIL. A prepacked `.aia` input must already contain `.yail`.
 - Output defaults to `./<ProjectName>.apk` or `./<ProjectName>.aab`.
@@ -628,6 +526,22 @@ ai2cli build <project-dir | .aia> --aab --out /tmp/MyApp.aab
   The OSS toolchain omits 21 `run/lib` JARs proven unused by the CLI APK/AAB build paths
   (buildserver HTTP-server, iOS, and mail stacks); their source hashes are recorded in the
   archive manifest's `excludedJars`.
+
+### Build option exclusions
+
+Several upstream buildserver options are intentionally not exposed by `ai2cli`:
+
+- `--isForCompanion` builds the MIT Companion application itself, not user apps.
+- `--extensions` passthrough is unnecessary: `ai2cli` already manages installed extensions
+  through `assets/external_comps` and `.aix` descriptor hydration (see
+  [Extensions](https://github.com/jcat-github/ai2cli/blob/main/README.md#extensions-aix)).
+- Custom Android signing options (alias, key type, validity, Play App Signing) are not exposed:
+  the upstream buildserver has no stable CLI options for them and hardcodes alias `AndroidKey`
+  with password `android`. `ai2cli` keeps keystore injection (`--keystore`) as its signing
+  boundary.
+- `--enable-r8` is not currently exposed, and `--r8-config` or a custom R8 ruleset is not
+  supported: upstream only exposes `--enable-r8`, and a custom ruleset needs an upstream or
+  buildserver-level design.
 
 ### DEX cache lifecycle
 
@@ -700,8 +614,9 @@ Current limits:
 - `.scm` files are read-only input for validation/generation; version upgrades happen in memory
   during Blockly loading, not written back to disk.
 - Build exposes `--apk`/`--aab`, `--dex-cache`, `--keystore`, `--toolchain`, and `--user-name`,
-  but not upstream flags such as `--enable-r8`, `--extensions`, or `--isForCompanion`. Custom
-  release/Play signing is limited to keystore injection.
+  but not upstream flags such as `--enable-r8`, `--r8-config`, `--extensions`, or
+  `--isForCompanion`. Custom release/Play signing is limited to keystore injection; see
+  [Build option exclusions](https://github.com/jcat-github/ai2cli/blob/main/README.md#build-option-exclusions).
 
 ## Documentation
 
@@ -709,9 +624,47 @@ Current limits:
   and verified templates for authors and AI agents.
 - [`docs/COMPANION_PROTOCOL.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/COMPANION_PROTOCOL.md) — pinned Companion/REPL protocol and
   bridge details.
+- [`docs/DSL_CHEATSHEET.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/DSL_CHEATSHEET.md) — compact `.ai2` syntax and command reference.
+- [`docs/DSL_GUIDE.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/DSL_GUIDE.md) — full `.ai2` DSL syntax, merge rules, errors, and examples.
+- [`docs/TOOLCHAIN_LICENSE_REVIEW.md`](https://github.com/jcat-github/ai2cli/blob/main/docs/TOOLCHAIN_LICENSE_REVIEW.md) — toolchain redistribution and license review.
 - [`SKILL.md`](https://github.com/jcat-github/ai2cli/blob/main/SKILL.md) — reusable agent workflow for local-file App Inventor work.
 - [`THIRD_PARTY_NOTICES.md`](https://github.com/jcat-github/ai2cli/blob/main/THIRD_PARTY_NOTICES.md) — upstream App Inventor and Android tool
   notices.
+
+## Development
+
+Clone the repository and link the checkout:
+
+```sh
+git clone git@github.com:jcat-github/ai2cli.git
+cd ai2cli
+npm install
+npm link
+ai2cli --help
+```
+
+`npm link` registers the `ai2cli` command in the npm global prefix using the checkout's installed dependencies. Re-run `npm link` after moving the checkout. Git and Apache Ant are not required for installed toolchains; Ant is only for maintainers rebuilding the toolchain from source. The build invocation itself is offline.
+
+Run the full test suite with `npm test`, or one file with `node --test test/preview.test.js`. Chromium-dependent tests skip automatically when no Chromium executable is available. See [`AGENTS.md`](https://github.com/jcat-github/ai2cli/blob/main/AGENTS.md) for repository rules and release guidance.
+
+To install from a local tarball without publishing:
+
+```sh
+cd ai2cli
+npm pack
+npm install --prefix /tmp/ai2cli-pkg-test ./chakyu51-ai2cli-0.1.0.tgz
+/tmp/ai2cli-pkg-test/node_modules/.bin/ai2cli --help
+```
+
+The tarball contains `bin/`, `src/`, `vendor/`, `scripts/`, `docs/`, `examples/sample-project/`,
+`README.md`, `SKILL.md`, `LICENSE`, and
+`THIRD_PARTY_NOTICES.md`; it excludes `.toolchain/`, `node_modules/`, `test/`, and temporary
+files. npm resolves the `linkedom`/`jsdom`/`playwright-core` dependencies from the local cache or
+registry. Inspect the archive with:
+
+```sh
+tar -tzf chakyu51-ai2cli-0.1.0.tgz
+```
 
 ## License
 

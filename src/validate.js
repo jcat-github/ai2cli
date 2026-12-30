@@ -416,6 +416,8 @@ async function validateProject(options = {}) {
   const screenEntries = [];
   const allScmRelatives = new Set();
   const allBkyRelatives = [];
+  const ai2ScreenNames = new Set();
+  let ai2CompileFailed = false;
 
   if (scope === 'project') {
     if (propsInfo && propsInfo.sourceSafe) {
@@ -425,6 +427,8 @@ async function validateProject(options = {}) {
       for (const file of walk.files) {
         if (/\.ai2$/i.test(file.path)) {
           ai2Files.push(file.path);
+          const stem = path.basename(file.path, path.extname(file.path));
+          ai2ScreenNames.add(stem.split('.')[0]);
         } else if (/\.scm$/i.test(file.path)) {
           const name = path.basename(file.path, path.extname(file.path));
           allScmRelatives.add(file.relativeToRoot);
@@ -462,6 +466,7 @@ async function validateProject(options = {}) {
             });
           }
         } catch (err) {
+          ai2CompileFailed = true;
           errors.push(err && err.message ? err.message : String(err));
         }
       }
@@ -474,6 +479,15 @@ async function validateProject(options = {}) {
     for (const bkyRel of allBkyRelatives) {
       const scmRel = bkyRel.replace(/\.bky$/i, '.scm');
       if (!allScmRelatives.has(scmRel)) {
+        if (ai2CompileFailed) {
+          // A failed .ai2 compile leaves the generated .scm absent; do not
+          // report the matching .bky as orphaned on top of the parse error.
+          const bkyAbs = path.join(projectRoot, bkyRel);
+          const bkyScreenName = path.basename(bkyAbs, path.extname(bkyAbs));
+          if (hasAi2ForScreen(path.dirname(bkyAbs), bkyScreenName)) {
+            continue;
+          }
+        }
         warnings.push(`${bkyRel}: orphan .bky file without a matching .scm screen`);
       }
     }
@@ -669,7 +683,9 @@ async function validateProject(options = {}) {
     propsInfo.sourceSafe
   ) {
     const mainRelExists = screenEntries.some((entry) => entry.name === propsInfo.mainScreenName);
-    if (!mainRelExists) {
+    const mainHasAi2Source =
+      ai2CompileFailed && ai2ScreenNames.has(propsInfo.mainScreenName);
+    if (!mainRelExists && !mainHasAi2Source) {
       errors.push(
         `${displayPath(projectRoot, propsInfo.propertiesPath)}: main screen "${propsInfo.mainScreenName}" has no matching .scm under source`
       );

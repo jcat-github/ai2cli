@@ -1,0 +1,324 @@
+name: CI
+
+# Required Phase 0 checks on every pull request (and pushes to main):
+# - full test suite via `node --test` with a reporter that makes skip reasons visible;
+#   Chromium tests skip only when no Chromium executable is available
+# - offline Companion mock harness (real-device mode stays opt-in)
+# - claim-evidence gate mapping user-facing claims to named tests
+# - validate/lint/export/import round-trip with deterministic .aia SHA-256 comparison
+# - Linux build matrix: real APK (apk variant) and real AAB (full variant) with
+#   structural checks plus apksigner/zipalign/aapt2 or bundletool validation.
+#   Build jobs never pass --skip-if-unavailable: missing prerequisites fail the job.
+#
+# Android SDK binaries (platform/build-tools) and bundletool are downloaded from
+# official Google sources after accepting the Android SDK License; ai2cli only
+# redistributes its OSS-only toolchain archives.
+
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    name: Node test suite + Companion mock harness
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # The spec reporter prints each skipped test with its skip reason so CI
+      # results show why a test was skipped. The preview Companion integration
+      # tests are enabled here (offline mock mode); real-device mode is never
+      # used in CI. test/real-build.test.js remains opt-in and shows its skip
+      # reason; the build matrix below performs the real builds.
+      - name: Run full test suite (node --test, spec reporter shows skip reasons)
+        env:
+          AI2CLI_PREVIEW_COMPANION_INTEGRATION: '1'
+        run: node --test --test-reporter=spec test/*.test.js
+
+      - name: Run offline Companion mock harness (real-device mode stays opt-in)
+        run: node scripts/verify-preview-companion.js
+
+  chromium:
+    name: Chromium-enabled test suite
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # GitHub-hosted Ubuntu runners include Google Chrome. Fall back to
+      # Playwright's Chromium download if no system browser is present, and fail
+      # the job if no executable can be found so Chromium tests cannot silently
+      # skip in this job.
+      - name: Provision Chromium executable
+        run: |
+          set -euo pipefail
+          chrome=""
+          for name in google-chrome-stable google-chrome chromium chromium-browser; do
+            if command -v "$name" >/dev/null 2>&1; then
+              chrome="$(command -v "$name")"
+              break
+            fi
+          done
+          if [ -z "$chrome" ]; then
+            for candidate in /opt/google/chrome/chrome /usr/bin/chromium /usr/bin/chromium-browser; do
+              if [ -x "$candidate" ]; then
+                chrome="$candidate"
+                break
+              fi
+            done
+          fi
+          if [ -z "$chrome" ]; then
+            echo "No system Chromium found; installing Playwright Chromium." >&2
+            node node_modules/playwright-core/cli.js install chromium
+            chrome="$(node -e "process.stdout.write(require('playwright-core').chromium.executablePath())")"
+          fi
+          test -x "$chrome"
+          echo "AI2CLI_CHROME=$chrome" >> "$GITHUB_ENV"
+          echo "Chromium executable: $chrome"
+
+      - name: Assert ai2cli detects the Chromium executable (no skip)
+        run: |
+          node -e "const { findChromiumExecutable } = require('./src/chromium'); const exe = findChromiumExecutable(); if (!exe) { console.error('ai2cli did not find a Chromium executable'); process.exit(1); } console.log('ai2cli Chromium executable:', exe);"
+
+      - name: Run full test suite with Chromium enabled
+        env:
+          AI2CLI_PREVIEW_COMPANION_INTEGRATION: '1'
+        run: node --test --test-reporter=spec test/*.test.js
+
+  claim-evidence:
+    name: Claim-evidence gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run claim-evidence gate (node scripts/verify-claim-evidence.js)
+        run: node scripts/verify-claim-evidence.js
+
+  roundtrip:
+    name: Validate/lint/export/import + deterministic .aia
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run round-trip and deterministic .aia checks
+        run: node scripts/verify-roundtrip.js
+
+  build:
+    name: Build and smoke (${{ matrix.variant }} -> ${{ matrix.ext }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - variant: apk
+            ext: apk
+            sdk_packages: 'platforms;android-36 build-tools;35.0.0'
+          # The full variant manifest also requires legacy tools/dx.jar, which
+          # build-tools;30.0.3 still ships; bundletool.jar is added separately.
+          - variant: full
+            ext: aab
+            sdk_packages: 'platforms;android-36 build-tools;35.0.0 build-tools;30.0.3'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Provision Android SDK packages in a temporary SDK root
+        env:
+          SDK_PACKAGES: ${{ matrix.sdk_packages }}
+          TOOLCHAIN_VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          sdkmanager="$(command -v sdkmanager || true)"
+          if [ -z "$sdkmanager" ]; then
+            for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk; do
+              [ -n "$root" ] || continue
+              for rel in cmdline-tools/latest/bin/sdkmanager cmdline-tools/bin/sdkmanager tools/bin/sdkmanager; do
+                if [ -x "$root/$rel" ]; then
+                  sdkmanager="$root/$rel"
+                  break 2
+                fi
+              done
+            done
+          fi
+          if [ -z "$sdkmanager" ]; then
+            echo "No runner sdkmanager found; downloading pinned Android command-line tools."
+            tools_zip="$RUNNER_TEMP/android-commandlinetools.zip"
+            curl -fsSL -o "$tools_zip" \
+              "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            echo "2d2d50857e4eb553af5a6dc3ad507a17adf43d115264b1afc116f95c92e5e258  $tools_zip" | sha256sum -c -
+            unzip -q "$tools_zip" -d "$RUNNER_TEMP/android-commandlinetools"
+            sdkmanager="$RUNNER_TEMP/android-commandlinetools/cmdline-tools/bin/sdkmanager"
+          fi
+          test -x "$sdkmanager"
+          echo "Using sdkmanager: $sdkmanager"
+          sdk_root="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$sdk_root"
+          # Android SDK License acceptance is required for sdkmanager downloads.
+          # `yes` is expected to receive SIGPIPE when sdkmanager exits, so only
+          # sdkmanager's own status is checked for the license step.
+          set +o pipefail
+          yes | ANDROID_SDK_ROOT="$sdk_root" ANDROID_HOME="$sdk_root" \
+            "$sdkmanager" --sdk_root="$sdk_root" --licenses >/dev/null
+          set -o pipefail
+          read -r -a packages <<< "$SDK_PACKAGES"
+          ANDROID_SDK_ROOT="$sdk_root" ANDROID_HOME="$sdk_root" \
+            "$sdkmanager" --sdk_root="$sdk_root" "${packages[@]}"
+          if [ "$TOOLCHAIN_VARIANT" = "full" ]; then
+            # The full toolchain manifest requires tools/bundletool.jar (AAB);
+            # stock Android SDKs do not ship it. Pin the official Google release.
+            test -f "$sdk_root/build-tools/30.0.3/lib/dx.jar"
+            curl -fsSL -o "$sdk_root/bundletool.jar" \
+              "https://github.com/google/bundletool/releases/download/1.18.1/bundletool-all-1.18.1.jar"
+            echo "675786493983787ffa11550bdb7c0715679a44e1643f3ff980a529e9c822595c  $sdk_root/bundletool.jar" | sha256sum -c -
+          fi
+          test -f "$sdk_root/platforms/android-36/android.jar"
+          test -x "$sdk_root/build-tools/35.0.0/aapt2"
+          test -x "$sdk_root/build-tools/35.0.0/zipalign"
+          echo "ANDROID_SDK_ROOT=$sdk_root" >> "$GITHUB_ENV"
+          echo "ANDROID_HOME=$sdk_root" >> "$GITHUB_ENV"
+
+      - name: Install pinned ${{ matrix.variant }} toolchain with external SDK payload
+        env:
+          TOOLCHAIN_VARIANT: ${{ matrix.variant }}
+        run: |
+          set -euo pipefail
+          cache_root="$RUNNER_TEMP/ai2cli-cache"
+          install_log="$RUNNER_TEMP/toolchain-install.log"
+          node bin/ai2cli.js toolchain install \
+            --variant "$TOOLCHAIN_VARIANT" \
+            --sdk "$ANDROID_SDK_ROOT" \
+            --dir "$cache_root" | tee "$install_log"
+          toolchain_dir="$(sed -n 's/^  toolchain: //p' "$install_log")"
+          sdk_payload="$(sed -n 's/^  sdk payload: \([^ ]*\) .*/\1/p' "$install_log")"
+          test -n "$toolchain_dir"
+          test -d "$toolchain_dir"
+          test -n "$sdk_payload"
+          test -d "$sdk_payload"
+          expected_capabilities="apk"
+          if [ "$TOOLCHAIN_VARIANT" = "full" ]; then
+            expected_capabilities="apk, aab"
+          fi
+          grep -Fqx "  capabilities: $expected_capabilities" "$install_log"
+          echo "TOOLCHAIN_DIR=$toolchain_dir" >> "$GITHUB_ENV"
+          echo "SDK_PAYLOAD_DIR=$sdk_payload" >> "$GITHUB_ENV"
+
+      - name: Build real ${{ matrix.ext }} and run structural + Android-tool smoke checks
+        env:
+          ARTIFACT_EXT: ${{ matrix.ext }}
+          VERIFY_REPORT: ${{ runner.temp }}/verify-${{ matrix.ext }}.json
+        run: |
+          set -euo pipefail
+          node scripts/verify-build.js \
+            --ext "$ARTIFACT_EXT" \
+            --toolchain "$TOOLCHAIN_DIR" \
+            --sdk-classpath "$SDK_PAYLOAD_DIR" \
+            --android-tools "$SDK_PAYLOAD_DIR/tools" \
+            --dex-cache "$RUNNER_TEMP/ai2cli-dex" | tee "$VERIFY_REPORT"
+          node - <<'NODE'
+          const fs = require('fs');
+          const report = JSON.parse(fs.readFileSync(process.env.VERIFY_REPORT, 'utf8'));
+          const fail = (message) => {
+            console.error(`verify-build assertion failed: ${message}`);
+            process.exit(1);
+          };
+          if (report.ok !== true) fail(`report ok=${report.ok} (${report.error || 'see report'})`);
+          if (report.skipped !== false) fail('build was skipped; CI builds must not skip');
+          if (!report.build) fail('report is missing the build section');
+          if (!report.verification || report.verification.available !== true) {
+            fail('Android tool checks did not run (tools were missing)');
+          }
+          if (report.verification.ok !== true) fail('Android tool checks did not pass');
+          if (!report.toolchain || report.toolchain.ready !== true) {
+            fail('resolved toolchain is not ready');
+          }
+          if (!report.java || report.java.found !== true) fail('Java runtime was not found');
+          const checks = new Map(
+            (report.verification.checks || []).map((check) => [check.name, check])
+          );
+          const requiredChecks =
+            report.ext === 'apk'
+              ? ['apksigner verify', 'zipalign check', 'aapt2 dump badging']
+              : ['bundletool validate'];
+          for (const name of requiredChecks) {
+            const check = checks.get(name);
+            if (!check) fail(`missing required smoke check: ${name}`);
+            if (check.skipped) {
+              fail(`required smoke check skipped: ${name} (${check.reason || 'no reason'})`);
+            }
+            if (!check.ok) fail(`required smoke check failed: ${name}`);
+          }
+          const entries = new Set((report.build.entries || []).map((entry) => entry.name));
+          const requiredEntries =
+            report.ext === 'apk'
+              ? ['AndroidManifest.xml', 'classes.dex', 'resources.arsc']
+              : ['BundleConfig.pb', 'base/manifest/AndroidManifest.xml', 'base/dex/classes.dex'];
+          for (const name of requiredEntries) {
+            if (!entries.has(name)) fail(`artifact is missing required entry: ${name}`);
+          }
+          if (!(report.build.bytes > 0)) fail('artifact size is not positive');
+          if (!/^[0-9a-f]{64}$/.test(String(report.build.sha256 || ''))) {
+            fail('artifact sha256 is missing');
+          }
+          console.log(
+            `Smoke checks passed for ${report.ext}: ${report.build.bytes} bytes, ` +
+              `${report.build.entries.length} entries, checks: ${requiredChecks.join(', ')}`
+          );
+          NODE

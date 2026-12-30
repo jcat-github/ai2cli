@@ -113,6 +113,55 @@ test('CLI per-command help covers preview/tree options without unrelated flags',
   assert.match(globalHelp.stdout, /generate-yail/);
 });
 
+test('CLI unknown command prints concise suggestions instead of full usage', () => {
+  const typo = runCli(['tre']);
+  assert.notEqual(typo.status, 0);
+  assert.equal(typo.stdout.trim(), '');
+  assert.match(typo.stderr, /^ai2cli: Unknown command: tre/m);
+  assert.match(typo.stderr, /Did you mean: tree\?/);
+  assert.match(typo.stderr, /ai2cli help <command>/);
+  assert.doesNotMatch(typo.stderr, /Usage:/);
+  assert.doesNotMatch(typo.stderr, /Symlink policy:/);
+
+  const aliasTypo = runCli(['chek']);
+  assert.notEqual(aliasTypo.status, 0);
+  assert.match(aliasTypo.stderr, /Did you mean: check\?/);
+});
+
+test('CLI unknown command without a close match lists compact commands', () => {
+  const result = runCli(['zzzzzz']);
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout.trim(), '');
+  assert.match(result.stderr, /^ai2cli: Unknown command: zzzzzz/m);
+  assert.doesNotMatch(result.stderr, /Did you mean/);
+  assert.match(result.stderr, /Commands: init, add-screen, add-asset, add-extension, compile, fmt, tree/);
+  assert.match(result.stderr, /tree.*validate.*help/);
+  assert.match(result.stderr, /Aliases: check=validate, inspect=tree/);
+  assert.match(result.stderr, /Run 'ai2cli help' for all commands or 'ai2cli help <command>' for details\./);
+  assert.doesNotMatch(result.stderr, /Usage:/);
+  assert.ok(result.stderr.trim().split('\n').length <= 4);
+});
+
+test('CLI help with an unknown command is concise and suggests close commands', () => {
+  const result = runCli(['help', 'tres']);
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout.trim(), '');
+  assert.match(result.stderr, /^ai2cli: Unknown command: tres/m);
+  assert.match(result.stderr, /Did you mean: tree\?/);
+  assert.match(result.stderr, /ai2cli help <command>/);
+  assert.doesNotMatch(result.stderr, /Usage:/);
+});
+
+test('CLI unknown command with --help is concise instead of printing global usage', () => {
+  const result = runCli(['frobnicate', '--help']);
+  assert.notEqual(result.status, 0);
+  assert.equal(result.stdout.trim(), '');
+  assert.match(result.stderr, /^ai2cli: Unknown command: frobnicate/m);
+  assert.match(result.stderr, /Commands: init, add-screen/);
+  assert.match(result.stderr, /ai2cli help <command>/);
+  assert.doesNotMatch(result.stderr, /Usage:/);
+});
+
 test('validate --json is structured and --quiet suppresses success output', () => {
   const jsonResult = runCli(['validate', SAMPLE, '--json']);
   assert.equal(jsonResult.status, 0, jsonResult.stderr);

@@ -180,17 +180,45 @@ function readBody(req, limitBytes = 32 * 1024 * 1024) {
   return new Promise((resolve, reject) => {
     const chunks = [];
     let size = 0;
-    req.on('data', (chunk) => {
+    let settled = false;
+    const onData = (chunk) => {
+      if (settled) {
+        return;
+      }
       size += chunk.length;
       if (size > limitBytes) {
-        reject(new Error('Request body too large'));
-        req.destroy();
+        settled = true;
+        const err = new Error('Request body too large');
+        err.statusCode = 413;
+        // Keep the socket alive long enough for the caller to send a 413
+        // response: stop collecting data but drain the rest of the request.
+        req.removeListener('data', onData);
+        req.removeListener('end', onEnd);
+        if (typeof req.resume === 'function') {
+          req.resume();
+        }
+        reject(err);
         return;
       }
       chunks.push(chunk);
-    });
-    req.on('end', () => resolve(Buffer.concat(chunks)));
-    req.on('error', reject);
+    };
+    const onEnd = () => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      resolve(Buffer.concat(chunks));
+    };
+    const onError = (err) => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      reject(err);
+    };
+    req.on('data', onData);
+    req.on('end', onEnd);
+    req.on('error', onError);
   });
 }
 
@@ -2277,7 +2305,7 @@ class PreviewBridge {
         try {
           body = await readBody(req, RENDEZVOUS_BODY_LIMIT_BYTES);
         } catch (err) {
-          this._sendJson(res, 400, { error: err.message });
+          this._sendJson(res, err.statusCode || 400, { error: err.message });
           return;
         }
         const params = new URLSearchParams(body.toString('utf8'));
@@ -2410,7 +2438,7 @@ class PreviewBridge {
       try {
         body = await readBody(req);
       } catch (err) {
-        this._sendJson(res, 400, { error: err.message });
+        this._sendJson(res, err.statusCode || 400, { error: err.message });
         return;
       }
       let screen;
@@ -2811,6 +2839,7 @@ module.exports = {
   listAssets,
   getCompanionVersion,
   putAsset,
+  readBody,
   loadCompanionExtensions,
   postNewblocks,
   pollCompanionValues,

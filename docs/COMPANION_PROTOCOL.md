@@ -343,13 +343,14 @@ Returned arrays contain objects of these shapes (all wrapped in `{status:"OK", v
 The bridge parses `values` from each `/_newblocks` response and from `/_values` polls, prints
 `log`/`error` entries, and reports `BAD` return values (including `blockid=-1` form errors).
 
-## 7. Smoke checklists and opt-in harness
+## 7. Smoke checklists and verification harness
 
 The automated tests use the local mock Companion; real-Companion and USB direct checks stay
 manual/opt-in. No Companion APK, device image, or other device artifact belongs in this
-repository or in CI.
+repository or in CI. The offline mock harness runs in CI on every PR; real-device mode is
+opt-in and never runs in `npm test`/CI.
 
-### 7.1 Opt-in harness
+### 7.1 Verification harness
 
 `scripts/verify-preview-companion.js` drives a real `createPreviewBridge` through
 `connect -> button event -> screen switch -> subsequent event -> reconnect`, using a temporary
@@ -404,9 +405,10 @@ pushed to the device from a temp copy; nothing is committed.
 Useful flags: `--hold-ms`, `--max-sessions`, `--max-values`, `--project`, `--hmac-key`,
 `--legacy`, `--step-timeout-ms`, `--manual-timeout-ms`, `--verbose`, `--help`.
 
-The optional test file `test/preview-companion-harness.test.js` runs the offline mock flow only
-when `AI2CLI_PREVIEW_COMPANION_INTEGRATION=1`; default `npm test` skips it and remains hermetic
-and offline.
+The test file `test/preview-companion-harness.test.js` runs the offline mock flow only when
+`AI2CLI_PREVIEW_COMPANION_INTEGRATION=1`; default `npm test` skips it and remains hermetic and
+offline. CI sets that variable and runs both the test file and
+`scripts/verify-preview-companion.js` in mock mode on every PR.
 
 ### 7.2 USB direct smoke checklist
 

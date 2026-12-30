@@ -8,6 +8,7 @@ const path = require('path');
 const { spawnSync } = require('child_process');
 const { parseScm } = require('../src/scm');
 const { readJavaProperties } = require('../src/properties');
+const { runDoctor } = require('../src/inspect');
 
 const ROOT = path.resolve(__dirname, '..');
 const BIN = path.join(ROOT, 'bin', 'ai2cli.js');
@@ -446,7 +447,26 @@ test('tree projection flags support summary, screen, depth, no-props, and json',
 
   const summary = runCli(['tree', sample, '--summary']);
   assert.equal(summary.status, 0, summary.stderr);
-  assert.equal(summary.stdout.trim(), 'Screen1:6/Click(Button1)/');
+  assert.equal(
+    summary.stdout.trim(),
+    'Screen1: components=6 events=Click(Button1) procedures='
+  );
+  assert.match(summary.stdout, /^Screen1: components=6 events=Click\(Button1\) procedures=$/m);
+
+  const factorial = path.join(
+    ROOT,
+    'test',
+    'fixtures',
+    'upstream',
+    'factorial',
+    'Screen1.scm'
+  );
+  const summaryWithProcedure = runCli(['tree', factorial, '--summary']);
+  assert.equal(summaryWithProcedure.status, 0, summaryWithProcedure.stderr);
+  assert.equal(
+    summaryWithProcedure.stdout.trim(),
+    'Screen1: components=4 events=Click(Button1) procedures=factorial'
+  );
 
   const projected = runCli([
     'tree',
@@ -547,7 +567,7 @@ test('doctor reports core readiness and fake or missing optional tools', () => {
   assert.match(ready.stdout, /FAKE123/);
   assert.match(ready.stdout, /\[READY\].*Companion.*2\.81/i);
   assert.match(ready.stdout, /\[READY\].*buildserver/i);
-  assert.match(ready.stdout, /Result: OK/);
+  assert.match(ready.stdout, /Result: OK \(core Node\/vendor checks passed/);
 
   const missing = runCli([
     'doctor',
@@ -559,5 +579,34 @@ test('doctor reports core readiness and fake or missing optional tools', () => {
   assert.equal(missing.status, 0, missing.stderr);
   assert.match(missing.stdout, /\[MISSING\] adb/);
   assert.match(missing.stdout, /\[MISSING\].*buildserver/i);
-  assert.match(missing.stdout, /Result: OK/);
+  const resultLine = missing.stdout
+    .split('\n')
+    .find((line) => line.startsWith('Result: '));
+  assert.ok(resultLine, 'doctor must print a Result line');
+  assert.match(
+    resultLine,
+    /^Result: OK \(core Node\/vendor checks passed; optional tools missing: /
+  );
+  assert.match(resultLine, /optional tools missing: .*adb/);
+  assert.match(resultLine, /optional tools missing: .*buildserver toolchain/);
+  assert.doesNotMatch(resultLine, /optional tools ready/);
+});
+
+test('doctor reports FAILED when a core check fails', () => {
+  const tmp = tempDir('ai2cli-phase5-doctor-core-');
+  const result = runDoctor({
+    nodeVersion: 'v16.0.0',
+    adbPath: path.join(tmp, 'no-such-adb'),
+    javaPath: path.join(tmp, 'no-such-java'),
+    antPath: path.join(tmp, 'no-such-ant'),
+    toolchainDir: path.join(tmp, 'no-such-toolchain'),
+    env: { ...process.env, XDG_CACHE_HOME: path.join(tmp, 'empty-cache') },
+  });
+  assert.equal(result.ok, false);
+  const text = result.lines.join('\n');
+  assert.match(text, /\[MISSING\] Node\.js: v16\.0\.0 \(requires Node\.js 18\+\)/);
+  assert.match(
+    text,
+    /Result: FAILED \(core Node\/vendor checks failed; optional tools missing: .*adb/
+  );
 });

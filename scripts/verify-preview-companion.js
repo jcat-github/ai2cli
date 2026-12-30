@@ -1,13 +1,16 @@
 #!/usr/bin/env node
 'use strict';
 
-// Opt-in Companion verification harness for the preview bridge.
+// Companion verification harness for the preview bridge.
 //
 // Default mode is fully offline: it starts a protocol-faithful mock Companion
 // (HMAC-SHA1 /_newblocks with the upstream seq window, secure /_getversion seq
 // reset, blocking /_values long-poll, and a bounded request/session pool) and
 // drives createPreviewBridge through:
 //   connect -> button event -> screen switch -> subsequent event -> reconnect
+//
+// Mock mode runs in CI on every PR. Real-device mode is opt-in for a device the
+// operator configured.
 //
 // Real-device mode is explicit (--real or --companion-url) and never runs in
 // default tests/CI. It verifies connection/push/poll health against a Companion
@@ -45,7 +48,7 @@ function helpText() {
   return [
     'Usage: node scripts/verify-preview-companion.js [options]',
     '',
-    'Opt-in preview bridge harness. Default mode is offline: it starts a',
+    'Preview bridge verification harness. Default mode is offline: it starts a',
     'protocol-faithful mock Companion and drives the bridge through',
     'connect -> button event -> screen switch -> subsequent event -> reconnect.',
     '',
