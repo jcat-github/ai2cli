@@ -43,11 +43,18 @@ function tempDir(t, prefix = 'ai2cli-toolchain-test-') {
   return dir;
 }
 
+function envWithoutAndroidSdk(extra = {}) {
+  const env = { ...process.env, ...extra };
+  delete env.ANDROID_HOME;
+  delete env.ANDROID_SDK_ROOT;
+  return env;
+}
+
 function runCli(args, options = {}) {
   return spawnSync(process.execPath, [BIN, ...args], {
     encoding: 'utf8',
     timeout: 120000,
-    env: { ...process.env, ...(options.env || {}) },
+    env: envWithoutAndroidSdk(options.env || {}),
   });
 }
 
@@ -1058,7 +1065,7 @@ test('interactive install prompts for license acceptance and only proceeds on an
     from: fixture.archivePath,
     cacheRoot: acceptedCache,
     releaseMetadataPath: fixture.metadataPath,
-    env: { ...process.env, AI2CLI_TEST_SDK_FIXTURE: fixture.sdkOutDir },
+    env: envWithoutAndroidSdk({ AI2CLI_TEST_SDK_FIXTURE: fixture.sdkOutDir }),
     interactive: true,
     sdkLicensePrompt: async () => true,
     sdkmanagerPath: fakeSdkmanager,
@@ -1076,7 +1083,7 @@ test('interactive install prompts for license acceptance and only proceeds on an
     from: fixture.archivePath,
     cacheRoot: flagCache,
     releaseMetadataPath: fixture.metadataPath,
-    env: { ...process.env, AI2CLI_TEST_SDK_FIXTURE: fixture.sdkOutDir },
+    env: envWithoutAndroidSdk({ AI2CLI_TEST_SDK_FIXTURE: fixture.sdkOutDir }),
     interactive: true,
     acceptSdkLicense: true,
     sdkLicensePrompt: async () => {
@@ -1365,7 +1372,10 @@ test('CLI toolchain install --from --sdk installs into --dir and doctor reports 
   assert.match(install.stdout, /Installed toolchain full/);
   assert.match(install.stdout, /capabilities: apk, aab/);
 
-  const result = runDoctor({ cacheRoot, env: { ...process.env, XDG_CACHE_HOME: path.join(fixture.root, 'empty') } });
+  const result = runDoctor({
+    cacheRoot,
+    env: envWithoutAndroidSdk({ XDG_CACHE_HOME: path.join(fixture.root, 'empty') }),
+  });
   const toolchainLine = result.lines.find((line) => line.includes('buildserver toolchain'));
   assert.ok(toolchainLine, 'doctor must report the toolchain');
   assert.match(toolchainLine, /\[READY\] buildserver toolchain:/);
@@ -1402,7 +1412,7 @@ test('CLI toolchain install supports apk default, --variant, and --aab', (t) => 
 
   const apkDoctor = runDoctor({
     cacheRoot: apkCache,
-    env: { ...process.env, XDG_CACHE_HOME: path.join(apkFixture.root, 'empty') },
+    env: envWithoutAndroidSdk({ XDG_CACHE_HOME: path.join(apkFixture.root, 'empty') }),
   });
   const apkLine = apkDoctor.lines.find((line) => line.includes('buildserver toolchain'));
   assert.match(apkLine, /variant apk/);

@@ -57,6 +57,9 @@ test('chromium fallback is bounded by timeout and cancellation', async () => {
     packageName: 'fakepackagename',
     forRepl: true,
   };
+  // generateWithChromium unrefs its timeout timer; keep the test event loop
+  // alive so the timeout is observed even when running this test alone.
+  const keepAlive = setInterval(() => {}, 1000);
   try {
     assert.ok(DEFAULT_CHROMIUM_TIMEOUT_MS > 0);
     await assert.rejects(
@@ -72,6 +75,7 @@ test('chromium fallback is bounded by timeout and cancellation', async () => {
     setTimeout(() => controller.abort(), 20);
     await assert.rejects(cancelled, /Chromium fallback was cancelled/);
   } finally {
+    clearInterval(keepAlive);
     Module._load = originalLoad;
     if (originalChrome === undefined) {
       delete process.env.AI2CLI_CHROME;
